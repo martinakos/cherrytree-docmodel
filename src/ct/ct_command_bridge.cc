@@ -2159,7 +2159,7 @@ void CtCommandBridge::updateBufferFromXml(Glib::RefPtr<Gtk::TextBuffer> buffer, 
             return;
         }
 
-        const xmlpp::Element* p_root = parser.get_document()->get_root_node();
+        xmlpp::Element* p_root = parser.get_document()->get_root_node();
         if (!p_root) {
             spdlog::error("CtCommandBridge: no root element in XML");
             return;

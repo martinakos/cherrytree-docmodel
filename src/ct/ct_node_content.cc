@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <gtkmm.h>
-#include <libxml++/libxml++.h>
+#include "ct_xml_compat.h"
 #include "ct_logging.h"
 
 // Forward declarations to avoid including heavy headers
@@ -1027,14 +1027,14 @@ CtNodeContent CtNodeContent::fromXml(const Glib::ustring& xml, CtMainWin* /*pCtM
                 if (nodeName == "table") {
                     if (widget.type == CtAnchWidgType::TableRich) {
                         // Rich table: each <cell> contains <rich_text> and widget children
-                        for (xmlpp::Node* pNodeRow : element->get_children("row")) {
+                        for (const xmlpp::Node* pNodeRow : element->get_children("row")) {
                             std::vector<CtCellContent> row;
-                            for (xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
-                                xmlpp::Element* cellElem = dynamic_cast<xmlpp::Element*>(pNodeCell);
+                            for (const xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
+                                const xmlpp::Element* cellElem = dynamic_cast<const xmlpp::Element*>(pNodeCell);
                                 if (cellElem) {
                                     CtCellContent cellContent;
-                                    for (xmlpp::Node* pChildNode : cellElem->get_children()) {
-                                        xmlpp::Element* childElem = dynamic_cast<xmlpp::Element*>(pChildNode);
+                                    for (const xmlpp::Node* pChildNode : cellElem->get_children()) {
+                                        const xmlpp::Element* childElem = dynamic_cast<const xmlpp::Element*>(pChildNode);
                                         if (!childElem) continue;
                                         const std::string childName = childElem->get_name();
                                         if (childName == "rich_text") {
@@ -1067,7 +1067,7 @@ CtNodeContent CtNodeContent::fromXml(const Glib::ustring& xml, CtMainWin* /*pCtM
                                             }
                                             const xmlpp::TextNode* textNode = childElem->get_child_text();
                                             if (textNode) {
-                                                wd.contentData = textNode->get_content().raw();
+                                                wd.contentData = CT_XML_STRING(textNode->get_content());
                                                 wd.setProperty("_content", wd.contentData);
                                             }
                                             cellContent.embeddedWidgets.push_back(std::move(wd));
@@ -1093,10 +1093,10 @@ CtNodeContent CtNodeContent::fromXml(const Glib::ustring& xml, CtMainWin* /*pCtM
                         }
                     } else {
                         // Plain table: each <cell> has a text node
-                        for (xmlpp::Node* pNodeRow : element->get_children("row")) {
+                        for (const xmlpp::Node* pNodeRow : element->get_children("row")) {
                             std::vector<Glib::ustring> row;
-                            for (xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
-                                xmlpp::Element* cellElem = dynamic_cast<xmlpp::Element*>(pNodeCell);
+                            for (const xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
+                                const xmlpp::Element* cellElem = dynamic_cast<const xmlpp::Element*>(pNodeCell);
                                 if (cellElem) {
                                     const xmlpp::TextNode* pTextNode = cellElem->get_child_text();
                                     const Glib::ustring cellContent = pTextNode ? pTextNode->get_content() : "";
@@ -1212,7 +1212,7 @@ CtCellContent CtCellContent::fromXml(const Glib::ustring& xml)
 
         if (cell.textSpans.empty() && cell.embeddedWidgets.empty()) {
             const xmlpp::TextNode* tn = root->get_child_text();
-            cell.textSpans.emplace_back(tn ? tn->get_content() : Glib::ustring(""));
+            cell.textSpans.emplace_back(tn ? Glib::ustring(tn->get_content()) : Glib::ustring(""));
         }
     }
     catch (const std::exception& e) {
@@ -1377,10 +1377,10 @@ CtWidgetDesc CtWidgetDesc::fromXml(const Glib::ustring& xml)
 
         if (nodeName == "table") {
             if (widget.type == CtAnchWidgType::TableRich) {
-                for (xmlpp::Node* pNodeRow : element->get_children("row")) {
+                for (const xmlpp::Node* pNodeRow : element->get_children("row")) {
                     std::vector<CtCellContent> row;
-                    for (xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
-                        xmlpp::Element* cellElem = dynamic_cast<xmlpp::Element*>(pNodeCell);
+                    for (const xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
+                        const xmlpp::Element* cellElem = dynamic_cast<const xmlpp::Element*>(pNodeCell);
                         if (!cellElem) continue;
                         Glib::ustring cellXml;
                         for (const xmlpp::Node* child : cellElem->get_children()) {
@@ -1394,7 +1394,7 @@ CtWidgetDesc CtWidgetDesc::fromXml(const Glib::ustring& xml)
                             }
                             const xmlpp::TextNode* tn = childElem->get_child_text();
                             if (tn && !tn->get_content().empty()) {
-                                cellXml += ">" + Glib::ustring(cn == "codebox" ? str::xml_escape(tn->get_content()) : std::string(tn->get_content().raw())) + "</" + cn + ">";
+                                cellXml += ">" + Glib::ustring(cn == "codebox" ? str::xml_escape(tn->get_content()) : std::string(CT_XML_STRING(tn->get_content()))) + "</" + cn + ">";
                             } else {
                                 cellXml += "/>";
                             }
@@ -1402,7 +1402,7 @@ CtWidgetDesc CtWidgetDesc::fromXml(const Glib::ustring& xml)
                         if (cellXml.empty()) {
                             const xmlpp::TextNode* tn = cellElem->get_child_text();
                             CtCellContent c;
-                            c.textSpans.emplace_back(tn ? tn->get_content() : Glib::ustring(""));
+                            c.textSpans.emplace_back(tn ? Glib::ustring(tn->get_content()) : Glib::ustring(""));
                             row.push_back(std::move(c));
                         } else {
                             row.push_back(CtCellContent::fromXml(cellXml));
@@ -1415,13 +1415,13 @@ CtWidgetDesc CtWidgetDesc::fromXml(const Glib::ustring& xml)
                     widget.richTableData.pop_back();
                 }
             } else {
-                for (xmlpp::Node* pNodeRow : element->get_children("row")) {
+                for (const xmlpp::Node* pNodeRow : element->get_children("row")) {
                     std::vector<Glib::ustring> row;
-                    for (xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
-                        xmlpp::Element* cellElem = dynamic_cast<xmlpp::Element*>(pNodeCell);
+                    for (const xmlpp::Node* pNodeCell : pNodeRow->get_children("cell")) {
+                        const xmlpp::Element* cellElem = dynamic_cast<const xmlpp::Element*>(pNodeCell);
                         if (cellElem) {
                             const xmlpp::TextNode* tn = cellElem->get_child_text();
-                            row.push_back(tn ? tn->get_content() : Glib::ustring(""));
+                            row.push_back(tn ? Glib::ustring(tn->get_content()) : Glib::ustring(""));
                         }
                     }
                     if (!row.empty()) widget.tableData.push_back(row);
@@ -1434,7 +1434,7 @@ CtWidgetDesc CtWidgetDesc::fromXml(const Glib::ustring& xml)
         } else {
             const xmlpp::TextNode* tn = element->get_child_text();
             if (tn && !tn->get_content().empty()) {
-                widget.contentData = tn->get_content().raw();
+                widget.contentData = CT_XML_STRING(tn->get_content());
                 widget.setProperty("_content", widget.contentData);
             }
         }

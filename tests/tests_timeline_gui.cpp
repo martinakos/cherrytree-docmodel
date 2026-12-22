@@ -2052,8 +2052,10 @@ void TestTimelineMinimalScrollApp::on_activate()
     auto& tv = panel->getTreeView();
     auto f_replay_top_entry = [&]() {
         drawn.values.clear();
-        drawn.recording = true;
+        // activating the row draws the view into the covering picture, which is not a frame on
+        // screen: record from here on
         tv.row_activated(timeline_action_path(panel, 0), *tv.get_column(0));
+        drawn.recording = true;
         bool sawReplay{false};
         const gint64 deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
         while (g_get_monotonic_time() < deadline) {

@@ -117,13 +117,16 @@ target_include_directories(run_tests_with_x_2 SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}
 if(AUTO_RUN_TESTING)
   add_custom_command(TARGET run_tests_no_x POST_BUILD
     COMMAND ${CMAKE_BINARY_DIR}/run_tests_no_x
+    # the OCR tests find their models and images relative to the source directory
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
   if(NOT DEFINED ENV{FLATPAK_BUILDER_BUILDDIR})
     # Run the GUI tests on a virtual X display when xvfb-run is available,
     # so their windows do not open on the user's screen.
+    # GTK prefers Wayland when WAYLAND_DISPLAY is set, so force X11 to use that display.
     find_program(XVFB_RUN_EXECUTABLE xvfb-run)
     if(XVFB_RUN_EXECUTABLE)
-      set(GUI_TESTS_LAUNCHER ${XVFB_RUN_EXECUTABLE} -a)
+      set(GUI_TESTS_LAUNCHER ${CMAKE_COMMAND} -E env GDK_BACKEND=x11 ${XVFB_RUN_EXECUTABLE} -a)
     else()
       set(GUI_TESTS_LAUNCHER "")
     endif()

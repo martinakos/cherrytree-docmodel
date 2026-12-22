@@ -1601,7 +1601,6 @@ void CtActions::_image_edit_dialog(Glib::RefPtr<Gdk::Pixbuf> rPixbuf,
                 delete pOldWidget;
                 curr_image_anchor = nullptr;
 
-                Gtk::TextIter insert_iter = cellBuffer->get_iter_at_offset(imageOffset);
                 auto* pWidget = new CtImagePng{_pCtMainWin, ret_pixbuf, ""/*link*/, imageOffset, ""};
                 if (rOrigPixbuf) pWidget->set_orig_pixbuf(rOrigPixbuf);
                 pWidget->setTsCreation(origTsCr);
@@ -1631,7 +1630,6 @@ void CtActions::_image_edit_dialog(Glib::RefPtr<Gdk::Pixbuf> rPixbuf,
                     ->getContent().getWidgetDescAt(iter_start.get_offset());
 
                 _curr_buffer()->erase(iter_start, iter_end);
-                Gtk::TextIter insert_iter = _curr_buffer()->get_iter_at_offset(imageOffset);
                 CtAnchoredWidget* pAnchoredWidget = new CtImagePng{_pCtMainWin, ret_pixbuf, ""/*link*/, imageOffset, image_justification};
                 if (rOrigPixbuf) static_cast<CtImage*>(pAnchoredWidget)->set_orig_pixbuf(rOrigPixbuf);
                 pAnchoredWidget->setTsCreation(origTsCr);

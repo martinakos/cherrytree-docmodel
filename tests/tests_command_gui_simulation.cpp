@@ -5481,7 +5481,6 @@ static void _test_link_click_navigates_between_nodes(CtMainWin* pWin)
     GuiEventSimulator::process_pending_events();
 
     auto targetBuffer = pWin->curr_buffer();
-    int targetOrigCharCount = targetBuffer->get_char_count();
 
     // Insert anchor in target node
     pBridge->beginTextEditSession(targetNodeId);

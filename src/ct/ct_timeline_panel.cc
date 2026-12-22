@@ -1048,6 +1048,12 @@ bool CtTimelinePanel::_freeze_text_view()
     const int width = overlay.get_allocated_width();
     const int height = overlay.get_allocated_height();
     if (not overlay.get_mapped() or width <= 1 or height <= 1) return false;
+    // GTK refuses to draw a widget with a layout pending, which would leave the picture empty:
+    // complete the layout in the current place, without dispatching events that could start another replay
+    Gtk::Requisition minimum, natural;
+    overlay.get_preferred_size(minimum, natural); // GTK wants the size requested before it is allocated
+    Gtk::Allocation allocation = overlay.get_allocation();
+    overlay.size_allocate(allocation);
     auto surface = Cairo::ImageSurface::create(Cairo::FORMAT_ARGB32, width, height);
     auto cr = Cairo::Context::create(surface);
     gtk_widget_draw(GTK_WIDGET(overlay.gobj()), cr->cobj());

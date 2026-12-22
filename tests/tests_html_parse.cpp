@@ -30,46 +30,46 @@
 
 namespace {
 
-xmlpp::Element* get_slot_root(const xmlpp::Document& doc) {
-    return dynamic_cast<xmlpp::Element*>(doc.get_root_node());
+const xmlpp::Element* get_slot_root(const xmlpp::Document& doc) {
+    return dynamic_cast<const xmlpp::Element*>(doc.get_root_node());
 }
 
-xmlpp::Element* find_slot_element(const xmlpp::Document& doc) {
+const xmlpp::Element* find_slot_element(const xmlpp::Document& doc) {
     auto* root = get_slot_root(doc);
     if (!root) return nullptr;
     for (auto* child : root->get_children()) {
-        auto* el = dynamic_cast<xmlpp::Element*>(child);
+        auto* el = dynamic_cast<const xmlpp::Element*>(child);
         if (el && el->get_name() == "slot") return el;
     }
     return nullptr;
 }
 
-xmlpp::Element* find_table_element(const xmlpp::Document& doc) {
+const xmlpp::Element* find_table_element(const xmlpp::Document& doc) {
     auto* slot = find_slot_element(doc);
     if (!slot) return nullptr;
     for (auto* child : slot->get_children()) {
-        auto* el = dynamic_cast<xmlpp::Element*>(child);
+        auto* el = dynamic_cast<const xmlpp::Element*>(child);
         if (el && el->get_name() == "table") return el;
     }
     return nullptr;
 }
 
-std::vector<xmlpp::Element*> get_child_elements(xmlpp::Element* parent, const std::string& name = "") {
-    std::vector<xmlpp::Element*> result;
+std::vector<const xmlpp::Element*> get_child_elements(const xmlpp::Element* parent, const std::string& name = "") {
+    std::vector<const xmlpp::Element*> result;
     for (auto* child : parent->get_children()) {
-        auto* el = dynamic_cast<xmlpp::Element*>(child);
+        auto* el = dynamic_cast<const xmlpp::Element*>(child);
         if (el && (name.empty() || el->get_name() == name))
             result.push_back(el);
     }
     return result;
 }
 
-std::string get_text_content(xmlpp::Element* el) {
+std::string get_text_content(const xmlpp::Element* el) {
     auto* text = el->get_child_text();
     return text ? text->get_content() : "";
 }
 
-std::vector<xmlpp::Element*> find_encoded_png_elements(const xmlpp::Document& doc) {
+std::vector<const xmlpp::Element*> find_encoded_png_elements(const xmlpp::Document& doc) {
     auto* slot = find_slot_element(doc);
     if (!slot) return {};
     return get_child_elements(slot, "encoded_png");

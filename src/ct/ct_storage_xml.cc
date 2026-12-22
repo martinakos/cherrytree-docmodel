@@ -569,7 +569,7 @@ bool CtStorageXmlHelper::get_text_buffer_one_slot_from_xml(Glib::RefPtr<Gtk::Tex
         const int default_offset = text_insert_pos ? text_insert_pos->get_offset() : buffer->get_char_count();
         const int char_offset = -1 != force_offset ? force_offset : std::max(0, CtStrUtil::stoi_or_default(slot_element->get_attribute_value("char_offset"), default_offset));
         Glib::ustring justification = overrideJustification.empty()
-            ? slot_element->get_attribute_value(CtConst::TAG_JUSTIFICATION)
+            ? Glib::ustring(slot_element->get_attribute_value(CtConst::TAG_JUSTIFICATION))
             : overrideJustification;
         if (justification.empty()) justification = CtConst::TAG_PROP_VAL_LEFT;
 
@@ -972,7 +972,7 @@ CtWidgetDesc CtStorageXmlHelper::_parse_embedded_widget_xml(xmlpp::Element* elem
     }
     const xmlpp::TextNode* tn = elem->get_child_text();
     if (tn && !tn->get_content().empty()) {
-        desc.contentData = tn->get_content().raw();
+        desc.contentData = CT_XML_STRING(tn->get_content());
     }
     return desc;
 }
