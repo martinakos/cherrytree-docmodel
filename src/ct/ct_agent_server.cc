@@ -40,6 +40,7 @@
 #include "ct_filesystem.h"
 #include <nlohmann/json.hpp>
 #include <libxml++/libxml++.h>
+#include <glib/gstdio.h>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -48,7 +49,6 @@
 
 #ifndef _WIN32
 #include <glib-unix.h>
-#include <glib/gstdio.h>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
