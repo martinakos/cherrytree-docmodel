@@ -1,4 +1,46 @@
-# CherryTree
+# CherryTree DocModel
+
+CherryTree DocModel is a fork of [CherryTree](https://github.com/giuspen/cherrytree), the hierarchical note-taking application by Giuseppe Penone and Evgenii Gurianov. It is currently based on CherryTree 1.7.4, and it installs next to the original as a separate application with a purple icon.
+
+## Why this fork exists
+
+I have used CherryTree since 2018, when I moved from Windows to Linux. One thing I missed in CherryTree was being able to organise charts and screenshots inside tables.
+
+When I tried to add that, undo and redo got in the way. CherryTree saved a full copy of the node for each undo step, which did not work well with tables whose cells hold formatted text and images. So I first updated the app architecture to use **command, observer, and document model/viewer patterns**:
+
+- **Document model/viewer:** the document is kept in its own model, and the editor window is a view of it.
+- **Command:** each edit is recorded as a small command that can be undone and redone.
+- **Observer:** when undo or redo changes the model, the view is told and updates itself.
+
+This is where the name "DocModel" comes from, and the features below are built on it. [ARCHITECTURE_CHANGES.md](ARCHITECTURE_CHANGES.md) explains the design and its trade-offs.
+
+The fork is developed with Claude Code and has a large set of automated tests, including tests of the user interface.
+
+## What it adds
+
+- **Rich tables:** formatted text, images, links and formulas inside cells, with cell borders, colours and alignment
+- **Undo and redo** for text, objects, tables, drawings and tree changes, with a list of steps to choose from
+- **Drawing canvases:** shapes, arrows, curves and text drawn over the page
+- **Text search in images (OCR)**, done on your computer
+- **Password-protected areas** for parts of the tree
+- **Timeline** of recent edits that can be replayed
+- **AI agent access:** optional, for agents such as Claude Code; it asks before anything is deleted
+- **Improved PDF and HTML export**, and configurable menus and toolbars
+
+## Before you open your notes
+
+CherryTree DocModel opens existing CherryTree documents. Use **Save As** first to make a copy in its own format (such as `.ctbx`), because a normal save writes to the original file. The original CherryTree does not support the new features.
+
+## Download
+
+Packages for Debian and Ubuntu (`.deb`) and an AppImage for other Linux distributions are on the [releases page](https://github.com/martinakos/cherrytree-docmodel/releases).
+
+---
+
+# Original CherryTree README
+
+> Everything from here on comes from the README of the [original CherryTree project](https://github.com/giuspen/cherrytree), and "me" means its author, Giuseppe Penone. The features listed are also in this fork. For the fork, the command examples use its program name, `cherrytree-docmodel`, and the sections about the original project's downloads and Windows code signing are left out.
+
 A hierarchical note taking application, featuring rich text and syntax highlighting, storing data in either a single file (xml or sqlite) or multiple files and directories.
 The project home page is [giuspen.net/cherrytree](https://www.giuspen.net/cherrytree/).
 
@@ -38,9 +80,6 @@ Written by Giuseppe Penone (aka giuspen) and Evgenii Gurianov (aka txe).
 - Automatic link to web page if writing the URL
 - Automatic link to node if writing node name surrounded by [[node name]]
 
-## Prebuilt binaries
-Prebuilt binaries can be found on [github.com/giuspen/cherrytree/releases](https://github.com/giuspen/cherrytree/releases) and [giuspen.net/cherrytree/#downl](https://www.giuspen.net/cherrytree/#downl).
-
 ## How to build from source code
 To build from the source code, please read [BUILDING.md](BUILDING.md).
 
@@ -49,13 +88,13 @@ To build from the source code, please read [BUILDING.md](BUILDING.md).
 The existing `--node NAME` (or `-n`) selects a node by name. Use `--node-id ID` (or `-i`) to select a node by its numeric ID:
 
 ```sh
-cherrytree notes.ctb -i 123
+cherrytree-docmodel notes.ctb -i 123
 ```
 
 To duplicate a node and optionally rename the copy:
 
 ```sh
-cherrytree notes.ctb -i 123 --duplicate --name "Copy"
+cherrytree-docmodel notes.ctb -i 123 --duplicate --name "Copy"
 ```
 
 Duplication currently requires an unencrypted document (`.ctb`, `.ctd`, or multifile directory) and rejects documents with unsaved changes. On success, stdout contains only the newly created node ID and the exit status is `0`; failures return a nonzero exit status and report the error on stderr. Duplication by node name is not supported.
@@ -104,8 +143,3 @@ https://docs.huihoo.com/gtkmm/programming-with-gtkmm-3/3.17.50/en/
 ## Third party
 - Outstanding third party Android project: https://github.com/FFDA/SourCherry
 - Enhanced web interface post export to HTML: https://github.com/coregtree/cherrytree-notes-web-interface
-
-## Code Signing Policy
-- Free code signing for the Windows binaries provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
-- This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it
-- Approver: [Giuseppe Penone](https://github.com/giuspen)
