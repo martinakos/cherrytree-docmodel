@@ -4,7 +4,7 @@ CherryTree DocModel is a fork of [CherryTree](https://github.com/giuspen/cherryt
 
 ## Why this fork exists
 
-I have used CherryTree since 2018, when I moved from Windows to Linux. One thing I missed in CherryTree was being able to organise charts and screenshots inside tables.
+I have used CherryTree since 2018, when I moved from Windows to Linux and could no longer use OneNote. CherryTree was the replacement I chose, but I missed being able to organise charts and screenshots inside tables.
 
 When I tried to add that, undo and redo got in the way. CherryTree saved a full copy of the node for each undo step, which did not work well with tables whose cells hold formatted text and images. So I first updated the app architecture to use **command, observer, and document model/viewer patterns**:
 
