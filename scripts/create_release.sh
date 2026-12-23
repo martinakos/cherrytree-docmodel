@@ -59,7 +59,7 @@ NOTES=$(awk '/^cherrytree/{n++; if(n==2) exit} n==1 && !/^cherrytree/' debian/ch
     | sed '/^$/d')
 
 gh release create "$TAG" \
-    --repo martinakos/cherrytree \
+    --repo martinakos/cherrytree-docmodel \
     --title "$TAG" \
     --target "$(git rev-parse HEAD)" \
     --notes "Changes since previous release:
