@@ -24,24 +24,26 @@
 #include "ct_actions.h"
 #include <glib/gstdio.h>
 
+static const char* const DOCMODEL_REPOSITORY{"https://github.com/martinakos/cherrytree-docmodel"};
+
 void CtActions::online_help()
 {
-    fs::open_weblink("https://giuspen.net/cherrytreemanual/");
+    fs::open_weblink("https://martinakos.github.io/cherrytree-docmodel/");
 }
 
 void CtActions::online_home()
 {
-    fs::open_weblink("https://www.giuspen.net/cherrytree/");
+    fs::open_weblink(DOCMODEL_REPOSITORY);
 }
 
 void CtActions::online_code()
 {
-    fs::open_weblink("https://github.com/giuspen/cherrytree");
+    fs::open_weblink(DOCMODEL_REPOSITORY);
 }
 
 void CtActions::online_issues()
 {
-    fs::open_weblink("https://github.com/giuspen/cherrytree/issues");
+    fs::open_weblink(std::string{DOCMODEL_REPOSITORY} + "/issues");
 }
 
 void CtActions::online_donate()
@@ -74,41 +76,30 @@ void CtActions::check_for_newer_version()
     while (g_main_context_pending(nullptr)) g_main_context_iteration(nullptr, false);
     #endif
 
-    std::string latest_debian_changelog_from_server = fs::download_file("https://raw.githubusercontent.com/giuspen/cherrytree/master/debian/changelog");
-    std::size_t openp = latest_debian_changelog_from_server.find("(");
-    std::size_t closep = latest_debian_changelog_from_server.find(")");
-    if (std::string::npos == openp or std::string::npos == closep or closep < openp) {
+    // the latest release, as JSON; its tag is like "v1.7.4-docmodel.23"
+    const std::string latest_release = fs::download_file("https://api.github.com/repos/martinakos/cherrytree-docmodel/releases/latest");
+    const std::size_t tag_pos = latest_release.find("\"tag_name\"");
+    const std::vector<gint64> latest_v = std::string::npos == tag_pos ?
+        std::vector<gint64>{} : CtStrUtil::docmodel_version_split(latest_release.substr(tag_pos));
+    if (latest_v.empty()) {
         statusbar.update_status(_("Failed to Retrieve Latest Version Information - Try Again Later."));
         return;
     }
-    Glib::ustring latest_version_from_server = latest_debian_changelog_from_server.substr(openp + 1, closep - openp - 1);
-    auto re = Glib::Regex::create("(\\d+)\\.(\\d+)\\.(\\d+)-\\d+");
-    Glib::MatchInfo match;
-    if (not re->match(latest_version_from_server, match)) {
-        statusbar.update_status(_("Failed to Retrieve Latest Version Information - Try Again Later."));
-        return;
-    }
-    std::vector<gint64> splitted_latest_v = {atoi(match.fetch(1).c_str()), atoi(match.fetch(2).c_str()), atoi(match.fetch(3).c_str())};
-    std::vector<gint64> splitted_local_v = CtStrUtil::gstring_split_to_int64(PACKAGE_VERSION, ".");
-    if (splitted_local_v.size() != 3) {
+    const std::vector<gint64> local_v = CtStrUtil::docmodel_version_split(PACKAGE_VERSION);
+    if (local_v.empty()) {
         spdlog::error("unexpected version {}", PACKAGE_VERSION);
+        return;
+    }
+    const std::string trail_latest_from_srv = fmt::format(" ({}.{}.{}+docmodel{})", latest_v[0], latest_v[1], latest_v[2], latest_v[3]);
+    if (latest_v > local_v) {
+        CtDialogs::info_dialog(Glib::ustring{_("A Newer Version Is Available!")} + trail_latest_from_srv, *_pCtMainWin);
+        _pCtMainWin->update_selected_node_statusbar_info();
+    }
+    else if (latest_v == local_v) {
+        statusbar.update_status(Glib::ustring{_("You Are Using the Latest Version Available.")} + trail_latest_from_srv);
     }
     else {
-        gint64 weighted_latest_v = splitted_latest_v[0]*10000 + splitted_latest_v[1]*100 + splitted_latest_v[2];
-        gint64 weighted_local_v = splitted_local_v[0]*10000 + splitted_local_v[1]*100 + splitted_local_v[2];
-        std::string trail_latest_from_srv = fmt::format(" ({}.{}.{})", splitted_latest_v[0], splitted_latest_v[1], splitted_latest_v[2]);
-        if (weighted_latest_v > weighted_local_v) {
-            CtDialogs::info_dialog(Glib::ustring{_("A Newer Version Is Available!")} + trail_latest_from_srv, *_pCtMainWin);
-            _pCtMainWin->update_selected_node_statusbar_info();
-        }
-        else {
-            if (weighted_latest_v == weighted_local_v) {
-                statusbar.update_status(Glib::ustring{_("You Are Using the Latest Version Available.")} + trail_latest_from_srv);
-            }
-            else {
-                statusbar.update_status(_("You Are Using a Development Version."));
-                spdlog::debug("latest from server {}.{}.{}", splitted_latest_v[0], splitted_latest_v[1], splitted_latest_v[2]);
-            }
-        }
+        statusbar.update_status(_("You Are Using a Development Version."));
+        spdlog::debug("latest from server{}", trail_latest_from_srv);
     }
 }

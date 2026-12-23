@@ -1087,6 +1087,17 @@ std::vector<gint64> CtStrUtil::gstring_split_to_int64(const gchar* inStr, const 
     return retVec;
 }
 
+std::vector<gint64> CtStrUtil::docmodel_version_split(const std::string& text)
+{
+    static const auto re = Glib::Regex::create("(\\d+)\\.(\\d+)\\.(\\d+)[+-]docmodel\\.?(\\d+)");
+    const Glib::ustring searched{text}; // match refers to it
+    Glib::MatchInfo match;
+    if (not re->match(searched, match)) return {};
+    std::vector<gint64> version;
+    for (int i = 1; i <= 4; ++i) version.push_back(CtStrUtil::gint64_from_gstring(match.fetch(i).c_str()));
+    return version;
+}
+
 // returned pointer must be freed with g_strfreev()
 gchar** CtStrUtil::vector_to_array(const std::vector<std::string>& inVec)
 {

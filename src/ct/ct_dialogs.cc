@@ -926,6 +926,27 @@ Gtk::Button* pButtonCancel = CtMiscUtil::dialog_add_button(&dialog, _("Cancel"),
 #endif
 }
 
+// CherryTree and the DocModel fork are credited separately
+static const char* const ABOUT_PROGRAM_NAME{"CherryTree DocModel"};
+static const char* const ABOUT_WEBSITE{"https://github.com/martinakos/cherrytree-docmodel"};
+static const char* const ABOUT_COPYRIGHT{
+    "CherryTree: Copyright © 2009-2026\n"
+    "Giuseppe Penone <giuspen@gmail.com>\n"
+    "Evgenii Gurianov <https://github.com/txe>\n\n"
+    "DocModel: Copyright © 2026\n"
+    "Martin Tosas <https://github.com/martinakos>"
+};
+static const std::vector<Glib::ustring> ABOUT_AUTHORS{
+    "Giuseppe Penone <giuspen@gmail.com> (CherryTree)",
+    "Evgenii Gurianov <https://github.com/txe> (CherryTree)",
+    "Martin Tosas <https://github.com/martinakos> (DocModel)"
+};
+static Glib::ustring _get_about_comments()
+{
+    return Glib::ustring{_("A Hierarchical Note Taking Application, featuring Rich Text and Syntax Highlighting")} +
+           "\n\n" + _("A Fork of CherryTree") + ": https://www.giuspen.net/cherrytree/";
+}
+
 // Application About Dialog
 #if GTK_MAJOR_VERSION >= 4
 void CtDialogs::dialog_about(Gtk::Window& parent, Glib::RefPtr<Gtk::IconPaintable> icon)
@@ -935,12 +956,10 @@ void CtDialogs::dialog_about(Gtk::Window& parent, Glib::RefPtr<Gdk::Pixbuf> icon
 {
     #if GTK_MAJOR_VERSION >= 4
     auto* dialog = new Gtk::AboutDialog();
-    dialog->set_program_name("CherryTree");
+    dialog->set_program_name(ABOUT_PROGRAM_NAME);
     dialog->set_version(CtConst::CT_VERSION);
-    dialog->set_copyright("Copyright © 2009-2026\n"
-                         "Giuseppe Penone <giuspen@gmail.com>\n"
-                         "Evgenii Gurianov <https://github.com/txe>");
-    dialog->set_comments(_("A Hierarchical Note Taking Application, featuring Rich Text and Syntax Highlighting"));
+    dialog->set_copyright(ABOUT_COPYRIGHT);
+    dialog->set_comments(_get_about_comments());
     dialog->set_license(_(R"STR(
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -957,8 +976,8 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
 MA 02110-1301, USA.
 )STR"));
-    dialog->set_website("https://www.giuspen.net/cherrytree/");
-    dialog->set_authors({"Giuseppe Penone <giuspen@gmail.com>", "Evgenii Gurianov <https://github.com/txe>"});
+    dialog->set_website(ABOUT_WEBSITE);
+    dialog->set_authors(ABOUT_AUTHORS);
 #if GTKMM_MAJOR_VERSION >= 4
     if (icon)
         dialog->set_logo(icon);
@@ -969,7 +988,7 @@ MA 02110-1301, USA.
     dialog->set_artists({"Ugo Yak <https://www.instagram.com/ugoyak.art/>", "SVG Repo <https://www.svgrepo.com/>", "OCAL <http://www.openclipart.org/>", "Zeltak <zeltak@gmail.com>", "Angelo Penone <angelo.penone@gmail.com>"});
     dialog->set_translator_credits(_get_translator_credits());
     dialog->set_logo(icon);
-    dialog->set_title(_("About CherryTree"));
+    dialog->set_title(Glib::ustring{_("About CherryTree")} + " DocModel");
 
     dialog->signal_activate_link().connect([](const Glib::ustring& link){
        fs::open_weblink(link);
@@ -993,12 +1012,10 @@ MA 02110-1301, USA.
 #endif
     #else
     auto dialog = Gtk::AboutDialog();
-    dialog.set_program_name("CherryTree");
+    dialog.set_program_name(ABOUT_PROGRAM_NAME);
     dialog.set_version(CtConst::CT_VERSION);
-    dialog.set_copyright("Copyright © 2009-2026\n"
-                         "Giuseppe Penone <giuspen@gmail.com>\n"
-                         "Evgenii Gurianov <https://github.com/txe>");
-    dialog.set_comments(_("A Hierarchical Note Taking Application, featuring Rich Text and Syntax Highlighting"));
+    dialog.set_copyright(ABOUT_COPYRIGHT);
+    dialog.set_comments(_get_about_comments());
     dialog.set_license(_(R"STR(
 This program is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -1015,14 +1032,14 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
 MA 02110-1301, USA.
 )STR"));
-    dialog.set_website("https://www.giuspen.net/cherrytree/");
-    dialog.set_authors({"Giuseppe Penone <giuspen@gmail.com>", "Evgenii Gurianov <https://github.com/txe>"});
+    dialog.set_website(ABOUT_WEBSITE);
+    dialog.set_authors(ABOUT_AUTHORS);
     if (icon)
         dialog.set_logo(icon);
     dialog.set_artists({"Ugo Yak <https://www.instagram.com/ugoyak.art/>", "SVG Repo <https://www.svgrepo.com/>", "OCAL <http://www.openclipart.org/>", "Zeltak <zeltak@gmail.com>", "Angelo Penone <angelo.penone@gmail.com>"});
     dialog.set_translator_credits(_get_translator_credits());
     dialog.set_logo(icon);
-    dialog.set_title(_("About CherryTree"));
+    dialog.set_title(Glib::ustring{_("About CherryTree")} + " DocModel");
 
     dialog.signal_activate_link().connect([](const Glib::ustring& link){
        fs::open_weblink(link);

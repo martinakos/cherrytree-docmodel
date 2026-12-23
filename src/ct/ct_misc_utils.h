@@ -377,6 +377,10 @@ guint32 guint32_from_hex_chars(const char* hexChars, guint8 numChars);
 std::vector<int> gstring_split_to_int(const gchar* inStr, const gchar* delimiter, gint max_tokens=-1);
 std::vector<gint64> gstring_split_to_int64(const gchar* inStr, const gchar* delimiter, gint max_tokens=-1);
 
+// The numbers of the first DocModel version in the text, as {major, minor, patch, docmodel}:
+// "1.7.4+docmodel23" (the program) or "v1.7.4-docmodel.23" (a release tag); empty if none
+std::vector<gint64> docmodel_version_split(const std::string& text);
+
 // returned pointer must be freed with g_strfreev()
 gchar** vector_to_array(const std::vector<std::string>& inVec);
 

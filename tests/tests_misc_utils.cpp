@@ -824,3 +824,18 @@ TEST(MiscUtilsGroup, config_imageSizeUnitPixels_roundtrip)
 
     g_remove(tmpPath.c_str());
 }
+
+TEST(MiscUtilsGroup, docmodel_version_split)
+{
+    using Version = std::vector<gint64>;
+    // the program and a release tag
+    ASSERT_EQ((Version{1, 7, 4, 23}), CtStrUtil::docmodel_version_split("1.7.4+docmodel23"));
+    ASSERT_EQ((Version{1, 7, 4, 23}), CtStrUtil::docmodel_version_split("\"tag_name\":\"v1.7.4-docmodel.23\",\"name\":\"v9.9.9-docmodel.99\""));
+    // the original CherryTree and others
+    ASSERT_TRUE(CtStrUtil::docmodel_version_split("1.7.4").empty());
+    ASSERT_TRUE(CtStrUtil::docmodel_version_split("").empty());
+    // compared as numbers, on either part
+    ASSERT_LT(CtStrUtil::docmodel_version_split("1.7.4+docmodel9"), CtStrUtil::docmodel_version_split("v1.7.4-docmodel.10"));
+    ASSERT_LT(CtStrUtil::docmodel_version_split("1.7.2+docmodel18"), CtStrUtil::docmodel_version_split("v1.7.3-docmodel.19"));
+    ASSERT_LT(CtStrUtil::docmodel_version_split("1.9.0+docmodel30"), CtStrUtil::docmodel_version_split("v1.10.0-docmodel.31"));
+}
