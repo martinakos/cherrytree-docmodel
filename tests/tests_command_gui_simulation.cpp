@@ -28,66 +28,30 @@ public:
     // Simulate a key press event on a widget
     static bool simulate_key_press(Gtk::Widget* widget, guint keyval, GdkModifierType modifiers = (GdkModifierType)0)
     {
-        GdkEventKey event;
-        memset(&event, 0, sizeof(event));
-
-        event.type = GDK_KEY_PRESS;
-        event.window = widget->get_window()->gobj();
-        event.send_event = FALSE;
-        event.time = GDK_CURRENT_TIME;
-        event.state = modifiers;
-        event.keyval = keyval;
-        event.length = 0;
-        event.string = nullptr;
-        event.hardware_keycode = 0;
-        event.group = 0;
-
-        // Send the event to the widget
-        gboolean handled = gtk_widget_event(widget->gobj(), (GdkEvent*)&event);
-
-        // Process pending events
-        process_pending_events();
-
-        return handled;
+        return _send_key_event(widget, GDK_KEY_PRESS, keyval, modifiers);
     }
 
     // Simulate a key release event
     static bool simulate_key_release(Gtk::Widget* widget, guint keyval, GdkModifierType modifiers = (GdkModifierType)0)
     {
-        GdkEventKey event;
-        memset(&event, 0, sizeof(event));
-
-        event.type = GDK_KEY_RELEASE;
-        event.window = widget->get_window()->gobj();
-        event.send_event = FALSE;
-        event.time = GDK_CURRENT_TIME;
-        event.state = modifiers;
-        event.keyval = keyval;
-        event.length = 0;
-        event.string = nullptr;
-        event.hardware_keycode = 0;
-        event.group = 0;
-
-        gboolean handled = gtk_widget_event(widget->gobj(), (GdkEvent*)&event);
-        process_pending_events();
-
-        return handled;
+        return _send_key_event(widget, GDK_KEY_RELEASE, keyval, modifiers);
     }
 
-    // Simulate typing a single character
-    static void simulate_char_typed(Gtk::TextView* textView, char c)
+    // Simulate typing a single character with a real key press and release, so that the
+    // key handlers, the input method and GtkTextView's own insertion all run
+    static void simulate_char_typed(Gtk::TextView* textView, gunichar c)
     {
-        // For typing characters, we insert directly into the buffer
-        // This simulates what happens when GTK processes a key press
-        auto buffer = textView->get_buffer();
-        buffer->insert_at_cursor(Glib::ustring(1, c));
-        process_pending_events();
+        // an input method daemon of the desktop would insert the text later, or not at all
+        g_object_set(textView->gobj(), "im-module", "gtk-im-context-simple", nullptr);
+        const guint keyval = '\n' == c ? GDK_KEY_Return : '\t' == c ? GDK_KEY_Tab : gdk_unicode_to_keyval(c);
+        simulate_key_press(textView, keyval);
+        simulate_key_release(textView, keyval);
     }
 
     // Simulate typing a string of text
     static void simulate_text_typed(Gtk::TextView* textView, const Glib::ustring& text)
     {
-        for (auto c : text) {
+        for (gunichar c : text) {
             simulate_char_typed(textView, c);
         }
     }
@@ -124,6 +88,49 @@ public:
         gboolean handled = gtk_widget_event(widget->gobj(), (GdkEvent*)&event);
         process_pending_events();
 
+        return handled;
+    }
+
+private:
+    // Give the keyboard focus to a widget as a window manager would (Xvfb has none)
+    static void _focus(Gtk::Widget* widget)
+    {
+        if (not widget->is_focus()) widget->grab_focus();
+        auto pWindow = dynamic_cast<Gtk::Window*>(widget->get_toplevel());
+        if (not pWindow or pWindow->has_toplevel_focus()) return;
+        GdkEvent* event = gdk_event_new(GDK_FOCUS_CHANGE);
+        event->focus_change.window = GDK_WINDOW(g_object_ref(pWindow->get_window()->gobj()));
+        event->focus_change.in = TRUE;
+        gtk_widget_event(GTK_WIDGET(pWindow->gobj()), event);
+        gdk_event_free(event);
+        process_pending_events();
+    }
+
+    static bool _send_key_event(Gtk::Widget* widget, GdkEventType type, guint keyval, GdkModifierType modifiers)
+    {
+        auto rWindow = widget->get_window();
+        if (not rWindow or not rWindow->is_viewable()) {
+            ADD_FAILURE() << "GTK ignores key events sent to a hidden window: do not hide the window in this test";
+            return false;
+        }
+        _focus(widget);
+        GdkEvent* event = gdk_event_new(type);
+        event->key.window = GDK_WINDOW(g_object_ref(rWindow->gobj()));
+        event->key.time = GDK_CURRENT_TIME;
+        event->key.state = modifiers;
+        event->key.keyval = keyval;
+        // GTK looks up its key bindings (e.g. BackSpace) by the physical key
+        GdkKeymapKey* keys = nullptr;
+        gint numKeys = 0;
+        if (gdk_keymap_get_entries_for_keyval(gdk_keymap_get_for_display(gdk_display_get_default()), keyval, &keys, &numKeys)) {
+            event->key.hardware_keycode = keys[0].keycode;
+            event->key.group = keys[0].group;
+            g_free(keys);
+        }
+        gdk_event_set_device(event, gdk_seat_get_keyboard(gdk_display_get_default_seat(gdk_display_get_default())));
+        const bool handled = gtk_widget_event(widget->gobj(), event);
+        gdk_event_free(event);
+        process_pending_events();
         return handled;
     }
 };
@@ -172,6 +179,9 @@ static void _test_format_bold_then_italic_undo_each(CtMainWin* pWin);
 static void _test_format_bold_italic_underline_stack(CtMainWin* pWin);
 static void _test_format_overlapping_ranges(CtMainWin* pWin);
 static void _test_format_then_type_separate_undo(CtMainWin* pWin);
+static void _test_typing_runs_keyboard_code(CtMainWin* pWin);
+static void _test_typing_at_format_boundaries(CtMainWin* pWin);
+static void _test_typing_undo_steps(CtMainWin* pWin);
 static void _test_rich_cell_list_insertion(CtMainWin* pWin);
 static void _test_rich_cell_indent_free_text(CtMainWin* pWin);
 static void _test_rich_cell_tab_inserts_tab(CtMainWin* pWin);
@@ -1276,7 +1286,7 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
 
     std::string pfx = "[" + std::to_string(nodeId) + "] ";
 
-    // --- 1. Word + space: space is hidden from the description ---
+    // --- 1. Word + space ---
     spdlog::info("  1. word + space");
     pBridge->beginTextEditSession(nodeId);
     GuiEventSimulator::simulate_text_typed(textView, "hello");
@@ -1288,7 +1298,7 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
     {
         auto descs = pBridge->getUndoStackDescriptions();
         ASSERT_FALSE(descs.empty()) << "Expected at least one undo command after typing 'hello'";
-        assertDesc(descs[0], pfx + "Type \"hello\"");
+        assertDesc(descs[0], pfx + "Type \"hello\" + Space");
     }
 
     // --- 2. Word + newline ---
@@ -1296,14 +1306,15 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
     pBridge->beginTextEditSession(nodeId);
     GuiEventSimulator::simulate_text_typed(textView, "world");
     buffer->set_modified(true);
-    // Return key doesn't insert \n in headless tests, insert directly
-    buffer->insert_at_cursor("\n");
+    GuiEventSimulator::simulate_char_typed(textView, '\n');
     GuiEventSimulator::process_pending_events();
     pBridge->endTextEditSession();
     {
         auto descs = pBridge->getUndoStackDescriptions();
         ASSERT_FALSE(descs.empty()) << "Expected at least one undo command after typing 'world'";
-        assertDesc(descs[0], pfx + "Type \"world\" + Newline");
+        ASSERT_GE(descs.size(), 2u);
+        assertDesc(descs[0], pfx + "Newline"); // Return is an undo step of its own
+        assertDesc(descs[1], pfx + "Type \"world\"");
     }
 
     // --- 3. Type then delete same chars in same session (net-zero → no undo entry) ---
@@ -1324,7 +1335,7 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
         ASSERT_EQ(descsAfter.size(), descsBefore.size())
             << "Net-zero session should not create an undo entry";
         if (!descsAfter.empty()) {
-            assertDesc(descsAfter[0], pfx + "Type \"world\" + Newline");
+            assertDesc(descsAfter[0], pfx + "Newline");
         }
     }
 
@@ -1447,12 +1458,12 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
         assertDesc(descs[0], pfx + "Cut clipboard");
     }
 
-    // --- Verify full undo stack: 8 entries, all single-line ---
-    // (step 3 was a net-zero session; deduplication skips it → 8 not 9)
-    spdlog::info("  Verifying full undo stack (8 entries, all single-line)");
+    // --- Verify full undo stack: 9 entries, all single-line ---
+    // (step 3 was a net-zero session; deduplication skips it → 9 not 10)
+    spdlog::info("  Verifying full undo stack (9 entries, all single-line)");
     {
         auto descs = pBridge->getUndoStackDescriptions();
-        ASSERT_EQ(descs.size(), 8u) << "Expected 8 undo entries total";
+        ASSERT_EQ(descs.size(), 9u) << "Expected 9 undo entries total";
         for (const auto& d : descs) {
             assertSingleLine(d);
         }
@@ -1463,7 +1474,7 @@ static void _test_undo_redo_description_format(CtMainWin* pWin)
     while (pBridge->canUndo()) pActions->requested_step_back();
     {
         auto redoDescs = pBridge->getRedoStackDescriptions();
-        ASSERT_EQ(redoDescs.size(), 8u) << "Expected 8 redo entries after full undo";
+        ASSERT_EQ(redoDescs.size(), 9u) << "Expected 9 redo entries after full undo";
         for (const auto& d : redoDescs) {
             assertSingleLine(d);
         }
@@ -4405,6 +4416,158 @@ static void _test_format_then_type_separate_undo(CtMainWin* pWin)
     spdlog::info("✓ format then type separate undo");
 }
 
+// The "-> " to "→ " replacement is done by the key handler: it does not happen
+// when the characters are only inserted into the buffer
+static void _test_typing_runs_keyboard_code(CtMainWin* pWin)
+{
+    spdlog::info("Test: Simulated typing runs the keyboard code");
+    auto pBridge  = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    auto pConfig  = pWin->get_ct_config();
+    auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+    const bool autoreplaceBefore = pConfig->enableSymbolAutoreplace;
+    pConfig->enableSymbolAutoreplace = true;
+
+    buffer->place_cursor(buffer->end());
+    GuiEventSimulator::simulate_text_typed(&pWin->get_text_view().mm(), "\n-> é");
+    pBridge->endTextEditSession();
+
+    EXPECT_STREQ("hello\n→ é", buffer->get_text().c_str());
+    EXPECT_STREQ("hello\n→ é", docModel->getNodeById(nodeId)->getContent().getText().c_str());
+
+    pConfig->enableSymbolAutoreplace = autoreplaceBefore;
+    while (pBridge->canUndo()) pActions->requested_step_back();
+    spdlog::info("✓ simulated typing runs the keyboard code");
+}
+
+// A typed character takes the format only when it lands strictly inside the
+// formatted text: typing right before it or right after it gives plain text
+static void _test_typing_at_format_boundaries(CtMainWin* pWin)
+{
+    spdlog::info("Test: Typing at the start, middle and end of formatted text");
+    auto pBridge  = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+
+    struct Format { void (CtActions::*apply)(); std::string attr; std::string value; };
+    const std::vector<Format> formats{
+        {&CtActions::apply_tag_bold,          CtConst::TAG_WEIGHT,        CtConst::TAG_PROP_VAL_HEAVY},
+        {&CtActions::apply_tag_italic,        CtConst::TAG_STYLE,         CtConst::TAG_PROP_VAL_ITALIC},
+        {&CtActions::apply_tag_underline,     CtConst::TAG_UNDERLINE,     CtConst::TAG_PROP_VAL_SINGLE},
+        {&CtActions::apply_tag_strikethrough, CtConst::TAG_STRIKETHROUGH, CtConst::TAG_PROP_VAL_TRUE},
+        {&CtActions::apply_tag_monospace,     CtConst::TAG_FAMILY,        CtConst::TAG_PROP_VAL_MONOSPACE},
+    };
+    struct Position { std::string before; int offset; std::string typed; std::string text; std::string formatted; };
+    const std::vector<Position> positions{
+        {"#####", 0, "X",   "Xhello",   ".#####"},
+        {"#####", 2, "X",   "heXllo",   "######"},
+        {"#####", 5, "X",   "helloX",   "#####."},
+        {"#####", 5, " X",  "hello X",  "#####.."},
+        {"#####", 5, "\nX", "hello\nX", "#####.."},
+        {"..###", 2, "X",   "heXllo",   "...###"},
+        {"..###", 2, "X Y", "heX Yllo", ".....###"},
+        {"..###", 4, "X",   "hellXo",   "..####"},
+    };
+
+    for (const Format& format : formats) {
+        for (const Position& position : positions) {
+            SCOPED_TRACE(format.attr + ", '" + position.typed + "' typed at " + std::to_string(position.offset) + " of " + position.before);
+            auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+            buffer->select_range(buffer->get_iter_at_offset(position.before.find('#')), buffer->end());
+            (pActions->*format.apply)();
+            GuiEventSimulator::process_pending_events();
+
+            // one character per position, '#' where the format is set
+            auto bufferFormat = [&, buffer = buffer]() {
+                std::string result;
+                auto pTag = buffer->get_tag_table()->lookup(format.attr + "_" + format.value);
+                for (auto it = buffer->begin(); it != buffer->end(); it.forward_char()) {
+                    result += pTag and it.has_tag(pTag) ? '#' : '.';
+                }
+                return result;
+            };
+            auto modelFormat = [&, nodeId = nodeId, docModel = docModel]() {
+                std::string result;
+                const auto& content = docModel->getNodeById(nodeId)->getContent();
+                for (int i = 0; i < static_cast<int>(content.length()); ++i) {
+                    result += content.hasAttributeValueInRange(i, 1, format.attr, format.value) ? '#' : '.';
+                }
+                return result;
+            };
+            auto expectContent = [&, buffer = buffer, nodeId = nodeId, docModel = docModel]
+                                 (const std::string& text, const std::string& formatted, const char* when) {
+                EXPECT_EQ(text, buffer->get_text().raw()) << when;
+                EXPECT_EQ(text, docModel->getNodeById(nodeId)->getContent().getText().raw()) << when;
+                EXPECT_EQ(formatted, bufferFormat()) << "buffer " << when;
+                EXPECT_EQ(formatted, modelFormat()) << "model " << when;
+            };
+            expectContent("hello", position.before, "before typing");
+
+            const size_t undoStepsBefore = pBridge->getUndoStackDescriptions().size();
+            buffer->place_cursor(buffer->get_iter_at_offset(position.offset));
+            GuiEventSimulator::simulate_text_typed(&pWin->get_text_view().mm(), position.typed);
+            pBridge->endTextEditSession();
+            expectContent(position.text, position.formatted, "after typing");
+
+            const size_t undoSteps = pBridge->getUndoStackDescriptions().size() - undoStepsBefore;
+            for (size_t i = 0; i < undoSteps; ++i) pActions->requested_step_back();
+            expectContent("hello", position.before, "after undo");
+            for (size_t i = 0; i < undoSteps; ++i) pActions->requested_step_ahead();
+            expectContent(position.text, position.formatted, "after redo");
+        }
+    }
+
+    while (pBridge->canUndo()) pActions->requested_step_back();
+    spdlog::info("✓ typing at format boundaries");
+}
+
+// Each undo removes one word, or restores one deletion, whether the word count is shown or not
+static void _test_typing_undo_steps(CtMainWin* pWin)
+{
+    spdlog::info("Test: Undo steps of typed text");
+    auto pBridge  = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    auto pConfig  = pWin->get_ct_config();
+    Gtk::TextView* textView = &pWin->get_text_view().mm();
+    const bool wordCountBefore = pConfig->wordCountOn;
+
+    for (const bool wordCount : {true, false}) {
+        SCOPED_TRACE(wordCount ? "word count on" : "word count off");
+        pConfig->wordCountOn = wordCount;
+        auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+        buffer->place_cursor(buffer->end());
+        pBridge->beginTextEditSession(nodeId);
+
+        GuiEventSimulator::simulate_text_typed(textView, " one two\tthree");
+        for (int i = 0; i < 2; ++i) {
+            GuiEventSimulator::simulate_key_press(textView, GDK_KEY_BackSpace);
+            GuiEventSimulator::simulate_key_release(textView, GDK_KEY_BackSpace);
+        }
+        GuiEventSimulator::simulate_text_typed(textView, "X");
+        pBridge->endTextEditSession();
+
+        const std::vector<std::string> steps{
+            "hello", "hello ", "hello one ", "hello one two\t", "hello one two\tthree",
+            "hello one two\tthre", "hello one two\tthr", "hello one two\tthrX"};
+        auto expectText = [&, buffer = buffer, nodeId = nodeId, docModel = docModel](const std::string& text, const char* when) {
+            EXPECT_EQ(text, buffer->get_text().raw()) << when;
+            EXPECT_EQ(text, docModel->getNodeById(nodeId)->getContent().getText().raw()) << when;
+        };
+        expectText(steps.back(), "after typing");
+        for (size_t i = steps.size() - 1; i-- > 0; ) {
+            pActions->requested_step_back();
+            expectText(steps[i], "after undo");
+        }
+        for (size_t i = 1; i < steps.size(); ++i) {
+            pActions->requested_step_ahead();
+            expectText(steps[i], "after redo");
+        }
+    }
+
+    pConfig->wordCountOn = wordCountBefore;
+    while (pBridge->canUndo()) pActions->requested_step_back();
+    spdlog::info("✓ undo steps of typed text");
+}
+
 // ─── Rich cell list and indentation tests ─────────────────────────────────────
 
 // Helper: set up a 1×1 rich table with given text in cell (0,0), begin tracking
@@ -7094,7 +7257,6 @@ void TestRandomizedStressApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_gui_complex_operations_undo_redo(pWin);
@@ -7111,7 +7273,6 @@ void TestBufferAndSessionApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_buffer_signal_handlers_direct(pWin);
@@ -7134,7 +7295,6 @@ void TestCutPasteApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     // Pre-settle cursor on node "b" and end any auto-started session,
@@ -7164,7 +7324,6 @@ void TestWidgetEditApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_codebox_edit_delta_undo_redo(pWin);
@@ -7185,7 +7344,6 @@ void TestRichTableApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_rich_table_insert_undo_redo(pWin);
@@ -7213,7 +7371,6 @@ void TestFormatApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_format_underline_undo_redo(pWin);
@@ -7231,6 +7388,9 @@ void TestFormatApp::on_activate()
     _test_format_bold_italic_underline_stack(pWin);
     _test_format_overlapping_ranges(pWin);
     _test_format_then_type_separate_undo(pWin);
+    _test_typing_runs_keyboard_code(pWin);
+    _test_typing_at_format_boundaries(pWin);
+    _test_typing_undo_steps(pWin);
 
     pWin->force_exit() = true;
     remove_window(*pWin);
@@ -7334,7 +7494,6 @@ void TestCursorPositionApp::on_activate()
     const fs::path test_file = fs::path(UT::unitTestsDataDir) / "test_документ.ctb";
     ASSERT_TRUE(pWin->file_open(test_file, ""/*node*/, ""/*anchor*/, UT::testPassword));
     pWin->show_all();
-    pWin->hide();
     GuiEventSimulator::process_pending_events();
 
     _test_cursor_pos_after_node_switch_undo(pWin);

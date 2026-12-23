@@ -814,6 +814,23 @@ void CtMainWin::_on_textview_event_after(GdkEvent* event)
                 _pCtCommandBridge->beginTextEditSession(curr_tree_iter().get_node_id());
             }
         }
+        else if ((event->key.keyval == GDK_KEY_space || event->key.keyval == GDK_KEY_Tab) && _ctTextview.mm().has_focus()) {
+            // End session after space/tab - the character is included in the session with the word
+            if (_pCtCommandBridge && _pCtCommandBridge->isActive()) {
+                spdlog::debug("Key release (space/tab): ending text edit session after word+space/tab");
+                _pCtCommandBridge->endTextEditSession();
+                _pCtCommandBridge->beginTextEditSession(curr_tree_iter().get_node_id());
+            }
+        }
+        else if ((GDK_KEY_BackSpace == event->key.keyval or GDK_KEY_Delete == event->key.keyval) &&
+            _ctTextview.mm().has_focus()) {
+            // End session after delete to finalize it as its own command
+            if (_pCtCommandBridge && _pCtCommandBridge->isActive()) {
+                spdlog::debug("Key release (backspace/delete): ending text edit session after deletion");
+                _pCtCommandBridge->endTextEditSession();
+                _pCtCommandBridge->beginTextEditSession(curr_tree_iter().get_node_id());
+            }
+        }
         if (_pCtConfig->wordCountOn) {
             Gtk::TextIter iter_sel_start;
             Gtk::TextIter iter_sel_end;
@@ -824,28 +841,6 @@ void CtMainWin::_on_textview_event_after(GdkEvent* event)
                 event->key.keyval == GDK_KEY_space)
             {
                 update_selected_node_statusbar_info();
-            }
-        }
-        else if ((event->key.keyval == GDK_KEY_space || event->key.keyval == GDK_KEY_Tab) && _ctTextview.mm().has_focus()) {
-            // End session after space/tab - the character is included in the session with the word
-            // but won't be shown in the description (unless multiple consecutive spaces)
-            if (_pCtCommandBridge && _pCtCommandBridge->isActive()) {
-                spdlog::debug("Key release (space/tab): ending text edit session after word+space/tab");
-                _pCtCommandBridge->endTextEditSession();
-                _pCtCommandBridge->beginTextEditSession(curr_tree_iter().get_node_id());
-            }
-
-            if (_pCtConfig->wordCountOn) {
-                update_selected_node_statusbar_info();
-            }
-        }
-        else if ((GDK_KEY_BackSpace == event->key.keyval or GDK_KEY_Delete == event->key.keyval) &&
-            _ctTextview.mm().has_focus()) {
-            // End session after delete to finalize it as its own command
-            if (_pCtCommandBridge && _pCtCommandBridge->isActive()) {
-                spdlog::debug("Key release (backspace/delete): ending text edit session after deletion");
-                _pCtCommandBridge->endTextEditSession();
-                _pCtCommandBridge->beginTextEditSession(curr_tree_iter().get_node_id());
             }
         }
     }

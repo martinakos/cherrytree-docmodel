@@ -380,6 +380,24 @@ std::vector<CtTextEditSession::TagChange> CtTextEditSession::drainAndCoalesceTag
     return result;
 }
 
+// Attributes that GTK gives to text inserted at pos: only those of a tag that is set
+// on both sides of pos. A tag that starts or ends exactly at pos does not include the text.
+static std::map<std::string, std::string> attributesForInsertAt(const Gtk::TextIter& pos)
+{
+    Gtk::TextIter prev = pos;
+    if (!prev.backward_char()) {
+        return {};
+    }
+    const auto before = extractAttributesFromIter(prev);
+    auto attrs = extractAttributesFromIter(pos);
+    for (auto it = attrs.begin(); it != attrs.end(); ) {
+        const auto itBefore = before.find(it->first);
+        if (itBefore != before.end() && itBefore->second == it->second) ++it;
+        else it = attrs.erase(it);
+    }
+    return attrs;
+}
+
 void CtTextEditSession::onBufferInsert(const Gtk::TextBuffer::iterator& pos,
                                         const Glib::ustring& text, int /*bytes*/)
 {
@@ -390,7 +408,7 @@ void CtTextEditSession::onBufferInsert(const Gtk::TextBuffer::iterator& pos,
     // Note: The insert signal passes 'pos' pointing to the START of the newly inserted text
     // This is the offset we need for undo
     int offset = pos.get_offset();
-    auto attrs = extractAttributesFromIter(pos);
+    auto attrs = attributesForInsertAt(pos);
 
     // Helper to check if text is a special character that should be a separate command
     auto isSpecialChar = [](const Glib::ustring& txt) {
