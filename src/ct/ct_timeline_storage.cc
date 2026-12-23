@@ -50,6 +50,9 @@ static const std::vector<std::pair<const char*, const char*>> ADDED_COLUMNS{
     {"node_path", "ALTER TABLE timeline ADD COLUMN node_path TEXT DEFAULT ''"},
 };
 
+// PRAGMA user_version of the files where everything was deleted with secure_delete on
+static const int SECURE_DELETE_VERSION{1};
+
 static const char TABLE_INSERT[]{
     "INSERT INTO timeline("
     "node_id,timestamp,use_day,cursor_pos,scroll_pos,"
@@ -82,6 +85,7 @@ static const char TABLE_SELECT[]{
         return nullptr;
     }
     storage->_create_table();
+    storage->_drop_old_deleted_data();
     return storage;
 }
 
@@ -100,7 +104,27 @@ bool CtTimelineStorage::_open_db(const fs::path& dbPath)
         if (_pDb) { sqlite3_close(_pDb); _pDb = nullptr; }
         return false;
     }
+    // overwrite what is deleted, so that removed text does not stay in the file
+    sqlite3_exec(_pDb, "PRAGMA secure_delete=ON", nullptr, nullptr, nullptr);
     return true;
+}
+
+void CtTimelineStorage::_drop_old_deleted_data()
+{
+    if (!_pDb) return;
+    int version{0};
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(_pDb, "PRAGMA user_version", -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+    {
+        version = sqlite3_column_int(stmt, 0);
+    }
+    sqlite3_finalize(stmt);
+    if (version >= SECURE_DELETE_VERSION) return;
+    const std::string sql = "VACUUM; PRAGMA user_version=" + std::to_string(SECURE_DELETE_VERSION);
+    if (sqlite3_exec(_pDb, sql.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
+        spdlog::warn("CtTimelineStorage: vacuum failed: {}", sqlite3_errmsg(_pDb));
+    }
 }
 
 void CtTimelineStorage::_create_table()

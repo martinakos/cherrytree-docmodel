@@ -29,6 +29,9 @@
 #include "ct_storage_sqlite.h"
 #include "ct_storage_xml.h"
 #include "ct_command.h"
+#include "ct_node_commands.h"
+#include "ct_timeline_panel.h"
+#include "ct_timeline_storage.h"
 #include "ct_menu.h"
 #include "ct_const.h"
 #include "tests_common.h"
@@ -785,6 +788,20 @@ void ChangePasswordApp::on_activate()
     ASSERT_TRUE(areas.unlock(rootNodeId, "second-password", error)) << error.raw();
     EXPECT_FALSE(rootIter->children().empty()) << "the content came back under the new password";
 
+    // Change and remove ask for the password also while the area is unlocked, and
+    // only the right one is accepted
+    ASSERT_TRUE(areas.is_unlocked(rootNodeId));
+    error.clear();
+    EXPECT_FALSE(areas.unlock(rootNodeId, "wrong password", error));
+    EXPECT_FALSE(error.empty());
+    EXPECT_FALSE(areas.unprotect(rootNodeId, "wrong password", error));
+    EXPECT_TRUE(areas.is_protected_root(rootNodeId));
+    EXPECT_TRUE(areas.is_unlocked(rootNodeId)) << "a wrong password must not lock the area";
+    EXPECT_FALSE(rootIter->children().empty());
+    EXPECT_TRUE(areas.unlock(rootNodeId, "second-password", error)) << error.raw();
+    EXPECT_TRUE(areas.unprotect(rootNodeId, "second-password", error)) << error.raw();
+    EXPECT_FALSE(areas.is_protected_root(rootNodeId));
+
     pWin->force_exit() = true;
     remove_window(*pWin);
 }
@@ -837,6 +854,21 @@ void MenuActionIdsApp::on_activate()
                                  "tree_node_change_password", "tree_lock_protected",
                                  "TreeProtectSubMenu"}) {
         EXPECT_NE(0u, knownIds.count(actionId)) << "action '" << actionId << "' is not registered";
+    }
+
+    // two actions on the same keys: only one of them ever runs. The comparison is on the
+    // parsed keys, where "L" and "l" are the same. The terminal's own shortcuts work
+    // only when it has the focus, so they may repeat others.
+    std::map<std::pair<guint, guint>, std::string> actionByKeys;
+    for (const CtMenuAction& action : menu.get_actions()) {
+        if (action.built_in_shortcut.empty() or str::startswith(action.id, "term_")) continue;
+        guint key{0};
+        GdkModifierType mod{};
+        gtk_accelerator_parse(action.built_in_shortcut.c_str(), &key, &mod);
+        ASSERT_NE(0u, key) << action.id << " has the invalid shortcut " << action.built_in_shortcut;
+        const auto inserted = actionByKeys.insert({{key, static_cast<guint>(mod)}, action.id});
+        EXPECT_TRUE(inserted.second) << action.id << " and " << inserted.first->second
+                                     << " share the shortcut " << action.built_in_shortcut;
     }
 
     pWin->force_exit() = true;
@@ -1270,5 +1302,310 @@ void LockedRootCanvasApp::on_activate()
 TEST(ProtectedAreaCanvas, LockedRootKeepsDrawingsInBlobOnly)
 {
     LockedRootCanvasApp app;
+    app.run(0, nullptr);
+}
+
+// ── the timeline, a separate file without encryption, hides what is in areas ─
+
+namespace {
+
+std::string read_whole_file(const fs::path& filepath)
+{
+    std::ifstream file{filepath.string(), std::ios::binary};
+    return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+// the entries, newest first, as "node id:action type"
+std::vector<std::string> timeline_summary(const std::vector<CtTimelineEntry>& entries)
+{
+    std::vector<std::string> summary;
+    for (const CtTimelineEntry& entry : entries) {
+        summary.push_back(std::to_string(entry.nodeId) + ":" + entry.actionType);
+    }
+    return summary;
+}
+
+std::vector<std::string> timeline_summary(CtMainWin* pWin)
+{
+    return timeline_summary(pWin->get_timeline_panel()->get_all_entries());
+}
+
+// an edit of the node, as the timeline sees it
+void timeline_edit(CtMainWin* pWin, const gint64 nodeId, const std::string& description)
+{
+    auto pCommand = std::make_unique<CompoundCommand>(description);
+    pCommand->setNodeId(nodeId);
+    pWin->get_command_bridge()->addCommandToStack(std::move(pCommand));
+}
+
+} // namespace
+
+class TimelineHidesAreasApp : public CtApp
+{
+public:
+    TimelineHidesAreasApp() : CtApp{"_test_timeline_area", Gio::APPLICATION_NON_UNIQUE} { _no_gui = true; }
+private:
+    void on_activate() override;
+};
+
+void TimelineHidesAreasApp::on_activate()
+{
+    _on_startup();
+    auto quitGuard = scope_guard([this](void*) { quit(); });
+
+    CtMainWin* pWin = _create_window(true/*start_hidden*/);
+    CtConfig* pConfig = pWin->get_ct_config();
+    pConfig->timelineEnabled = true;
+    pConfig->timelineShowVisits = true;
+    ASSERT_TRUE(pWin->file_open(UT::testCtbDocPath, ""/*node*/, ""/*anchor*/));
+    fs::path tmpDoc = pWin->get_ct_tmp()->getHiddenDirPath("UT_TLAREA") / "tlarea.ctbx";
+    pWin->file_save_as(tmpDoc.string(), CtDocType::SQLite, ""/*password*/);
+    const fs::path timelinePath = CtTimelineStorage::get_timeline_file_path(tmpDoc, CtDocType::SQLite);
+
+    CtTreeStore& ctTreeStore = pWin->get_tree_store();
+    CtProtectedAreas& areas = pWin->get_protected_areas();
+    CtTreeIter rootIter = ctTreeStore.get_node_from_node_name("b");
+    CtTreeIter insideIter = ctTreeStore.get_node_from_node_name("html");
+    CtTreeIter outsideIter = ctTreeStore.get_node_from_node_name("d");
+    ASSERT_TRUE(rootIter and insideIter and outsideIter);
+    const gint64 rootId = rootIter.get_node_id();
+    const gint64 insideId = insideIter.get_node_id();
+    const gint64 outsideId = outsideIter.get_node_id();
+    CtTimelinePanel* pPanel = pWin->get_timeline_panel();
+    pPanel->clear();
+    using Summary = std::vector<std::string>;
+    const std::string edit = CompoundCommand{""}.getActionType();
+    const std::string rootEdited = std::to_string(rootId) + ":" + edit;
+    const std::string insideEdited = std::to_string(insideId) + ":" + edit;
+    const std::string outsideEdited = std::to_string(outsideId) + ":" + edit;
+    const std::string areaProtected = std::to_string(rootId) + ":" + CtTimelinePanel::PROTECTED_ACTION_TYPE;
+    const std::string areaVisited = std::to_string(rootId) + ":" + CtTimelinePanel::VISIT_ACTION_TYPE;
+
+    // edits made before the node is protected reach the timeline file
+    timeline_edit(pWin, rootId, "Type \"ocelot-root\"");
+    timeline_edit(pWin, insideId, "Type \"ocelot-inside\"");
+    timeline_edit(pWin, outsideId, "Type \"heron-outside\"");
+    EXPECT_EQ((Summary{outsideEdited, insideEdited, rootEdited}), timeline_summary(pWin));
+    pWin->update_window_save_needed();
+    ASSERT_TRUE(pWin->file_save(false/*need_vacuum*/));
+    ASSERT_NE(std::string::npos, read_whole_file(timelinePath).find("ocelot-inside"));
+
+    // protecting it leaves one "Protected" entry for them, on the root of the area
+    Glib::ustring error;
+    ASSERT_TRUE(areas.protect(rootIter, "swordfish", error)) << error.raw();
+    EXPECT_EQ((Summary{outsideEdited, areaProtected}), timeline_summary(pWin));
+
+    // a visit and the edits in the unlocked area
+    pPanel->add_visit(ctTreeStore.get_node_from_node_id(insideId));
+    EXPECT_EQ((Summary{areaVisited, outsideEdited, areaProtected}), timeline_summary(pWin));
+    timeline_edit(pWin, rootId, "Type \"ocelot-root-unlocked\"");
+    timeline_edit(pWin, insideId, "Type \"ocelot-inside-unlocked\"");
+    const Summary oneStay{areaProtected, areaVisited, outsideEdited, areaProtected};
+    EXPECT_EQ(oneStay, timeline_summary(pWin));
+    auto* pBridge = pWin->get_command_bridge();
+    pBridge->undo();
+    pBridge->redo();
+    EXPECT_EQ(oneStay, timeline_summary(pWin));
+    {
+        const CtTimelineEntry entry = pPanel->get_all_entries().front();
+        EXPECT_EQ("b", entry.nodeName);
+        EXPECT_EQ(std::string{_("Protected")}, entry.actionDescription);
+        EXPECT_TRUE(entry.deltaData.empty());
+        EXPECT_EQ(-1, entry.regionOffset);
+    }
+
+    // the entries of a node moved into the area are hidden as well
+    timeline_edit(pWin, outsideId, "Type \"ocelot-moved-in\"");
+    CtTreeIter outsideParent = ctTreeStore.get_node_from_node_id(outsideId).parent();
+    const gint64 outsideParentId = outsideParent ? outsideParent.get_node_id() : 0;
+    auto pDocModel = pBridge->getDocumentModel();
+    pBridge->pushNodeCommand(std::make_unique<MoveNodeCommand>(
+        pDocModel.get(), outsideId, outsideParentId, 0/*oldPosition*/, rootId, 0/*newPosition*/));
+    ASSERT_EQ(rootId, areas.enclosing_area_id(ctTreeStore.get_node_from_node_id(outsideId)));
+    const Summary allInArea{areaProtected, areaVisited};
+    EXPECT_EQ(allInArea, timeline_summary(pWin));
+
+    // a node deleted in the area is not in the tree any more when the entry is made
+    pBridge->pushNodeCommand(pWin->get_ct_actions()->node_delete_build_command(ctTreeStore.get_node_from_node_id(outsideId)));
+    ASSERT_FALSE(ctTreeStore.get_node_from_node_id(outsideId));
+    EXPECT_EQ(allInArea, timeline_summary(pWin));
+    pBridge->undo();
+    ASSERT_TRUE(ctTreeStore.get_node_from_node_id(outsideId));
+    pBridge->redo();
+    ASSERT_FALSE(ctTreeStore.get_node_from_node_id(outsideId));
+    EXPECT_EQ(allInArea, timeline_summary(pWin));
+
+    ASSERT_TRUE(pWin->file_save(false/*need_vacuum*/));
+    pWin->get_tree_view().set_cursor_safe(ctTreeStore.get_node_from_node_id(rootId));
+    ASSERT_TRUE(areas.lock(rootId, error)) << error.raw();
+    ASSERT_TRUE(pWin->file_save(false/*need_vacuum*/));
+    const std::string timelineBytes = read_whole_file(timelinePath);
+    EXPECT_NE(std::string::npos, timelineBytes.find(_("Protected")));
+    EXPECT_EQ(std::string::npos, timelineBytes.find("ocelot")) << "protected text in the timeline file";
+    EXPECT_EQ(std::string::npos, timelineBytes.find("html")) << "protected node name in the timeline file";
+
+    // without the protection the edits are recorded again
+    ASSERT_TRUE(areas.unprotect(rootId, "swordfish", error)) << error.raw();
+    timeline_edit(pWin, insideId, "Type \"open again\"");
+    EXPECT_EQ((Summary{insideEdited, areaProtected, areaVisited}), timeline_summary(pWin));
+
+    pWin->force_exit() = true;
+    remove_window(*pWin);
+}
+
+TEST(ProtectedAreaTimeline, ContentOfAnAreaIsNotRecorded)
+{
+    TimelineHidesAreasApp app;
+    app.run(0, nullptr);
+}
+
+// ── entries on an area already in a timeline file are hidden when it opens ───
+
+class TimelineFileCleanedApp : public CtApp
+{
+public:
+    explicit TimelineFileCleanedApp(const bool timelineEnabled)
+     : CtApp{"_test_timeline_clean", Gio::APPLICATION_NON_UNIQUE}, _timelineEnabled{timelineEnabled} { _no_gui = true; }
+private:
+    void on_activate() override;
+    const bool _timelineEnabled;
+};
+
+void TimelineFileCleanedApp::on_activate()
+{
+    _on_startup();
+    auto quitGuard = scope_guard([this](void*) { quit(); });
+
+    CtMainWin* pWin1 = _create_window(true/*start_hidden*/);
+    pWin1->get_ct_config()->timelineEnabled = _timelineEnabled;
+    ASSERT_TRUE(pWin1->file_open(UT::testCtbDocPath, ""/*node*/, ""/*anchor*/));
+    fs::path tmpDoc = pWin1->get_ct_tmp()->getHiddenDirPath("UT_TLCLEAN") / "tlclean.ctbx";
+    pWin1->file_save_as(tmpDoc.string(), CtDocType::SQLite, ""/*password*/);
+    CtTreeStore& ctTreeStore1 = pWin1->get_tree_store();
+    CtTreeIter rootIter = ctTreeStore1.get_node_from_node_name("b");
+    CtTreeIter insideIter = ctTreeStore1.get_node_from_node_name("html");
+    ASSERT_TRUE(rootIter and insideIter);
+    const gint64 rootId = rootIter.get_node_id();
+    const gint64 insideId = insideIter.get_node_id();
+    const gint64 outsideId = ctTreeStore1.get_node_from_node_name("d").get_node_id();
+    const std::string insidePath = CtMiscUtil::get_node_hierarchical_name(insideIter, " / ", false/*for_filename*/);
+    Glib::ustring error;
+    ASSERT_TRUE(pWin1->get_protected_areas().protect(rootIter, "swordfish", error)) << error.raw();
+    ASSERT_TRUE(pWin1->file_save(false/*need_vacuum*/));
+    pWin1->force_exit() = true;
+    remove_window(*pWin1);
+
+    auto f_entry = [](const gint64 nodeId, const std::string& description, const std::string& path){
+        CtTimelineEntry entry;
+        entry.nodeId = nodeId;
+        entry.timestamp = 1000;
+        entry.actionDescription = description;
+        entry.actionType = "INS";
+        entry.nodeName = path;
+        entry.nodePath = path;
+        return entry;
+    };
+    {
+        auto pStorage = CtTimelineStorage::open(tmpDoc, CtDocType::SQLite);
+        ASSERT_TRUE(pStorage);
+        pStorage->writeEntries({f_entry(outsideId, "heron-outside", "d"),
+                                f_entry(rootId, "ocelot-root", "b"),
+                                f_entry(insideId, "ocelot-inside", insidePath),
+                                // written before entries had names
+                                f_entry(insideId, "ocelot-nameless", "")});
+    }
+    const fs::path timelinePath = CtTimelineStorage::get_timeline_file_path(tmpDoc, CtDocType::SQLite);
+    ASSERT_NE(std::string::npos, read_whole_file(timelinePath).find("ocelot-inside"));
+
+    CtMainWin* pWin2 = _create_window(true/*start_hidden*/);
+    pWin2->get_ct_config()->timelineEnabled = _timelineEnabled;
+    pWin2->get_ct_config()->timelineMaxUseDays = 0;
+    ASSERT_TRUE(pWin2->file_open(tmpDoc, ""/*node*/, ""/*anchor*/));
+    std::string timelineBytes = read_whole_file(timelinePath);
+    EXPECT_EQ(std::string::npos, timelineBytes.find("ocelot-root"));
+    EXPECT_EQ(std::string::npos, timelineBytes.find("ocelot-inside"));
+    EXPECT_NE(std::string::npos, timelineBytes.find("heron-outside")) << "an entry on another node was lost";
+
+    // an entry with no path cannot be told from one on a deleted node until the area opens
+    ASSERT_TRUE(pWin2->get_protected_areas().unlock(rootId, "swordfish", error)) << error.raw();
+    timelineBytes = read_whole_file(timelinePath);
+    EXPECT_EQ(std::string::npos, timelineBytes.find("ocelot"));
+    EXPECT_NE(std::string::npos, timelineBytes.find("heron-outside"));
+    {
+        auto pStorage = CtTimelineStorage::open(tmpDoc, CtDocType::SQLite);
+        ASSERT_TRUE(pStorage);
+        EXPECT_EQ((std::vector<std::string>{std::to_string(outsideId) + ":INS",
+                                            std::to_string(rootId) + ":" + CtTimelinePanel::PROTECTED_ACTION_TYPE}),
+                  timeline_summary(pStorage->readEntries()));
+    }
+
+    pWin2->force_exit() = true;
+    remove_window(*pWin2);
+}
+
+TEST(ProtectedAreaTimeline, EntriesInAnOldFileAreHidden)
+{
+    TimelineFileCleanedApp app{true/*timelineEnabled*/};
+    app.run(0, nullptr);
+}
+
+TEST(ProtectedAreaTimeline, EntriesInAnOldFileAreHiddenWithTheTimelineOff)
+{
+    TimelineFileCleanedApp app{false/*timelineEnabled*/};
+    app.run(0, nullptr);
+}
+
+// ── the icon in the tree tells whether the area is locked ───────────────────
+
+class LockIconApp : public CtApp
+{
+public:
+    LockIconApp() : CtApp{"_test_lock_icon", Gio::APPLICATION_NON_UNIQUE} { _no_gui = true; }
+private:
+    void on_activate() override;
+};
+
+void LockIconApp::on_activate()
+{
+    _on_startup();
+    auto quitGuard = scope_guard([this](void*) { quit(); });
+
+    CtMainWin* pWin = _create_window(true/*start_hidden*/);
+    ASSERT_TRUE(pWin->file_open(UT::testCtbDocPath, ""/*node*/, ""/*anchor*/));
+    fs::path tmpDoc = pWin->get_ct_tmp()->getHiddenDirPath("UT_LOCKICON") / "lockicon.ctbx";
+    pWin->file_save_as(tmpDoc.string(), CtDocType::SQLite, ""/*password*/);
+
+    CtTreeStore& ctTreeStore = pWin->get_tree_store();
+    CtTreeIter rootIter = ctTreeStore.get_node_from_node_name("b");
+    ASSERT_TRUE(rootIter);
+    const gint64 rootId = rootIter.get_node_id();
+    // the pixels of the icon next to the node name
+    auto f_icon = [&]()->std::string{
+        const Gtk::TreeModel::iterator iter = ctTreeStore.get_node_from_node_id(rootId);
+        const Glib::RefPtr<Gdk::Pixbuf> rPixbuf = iter->get_value(ctTreeStore.get_columns().rColPixbufAux);
+        if (not rPixbuf) return "";
+        return std::string{reinterpret_cast<const char*>(rPixbuf->get_pixels()), rPixbuf->get_byte_length()};
+    };
+    CtProtectedAreas& areas = pWin->get_protected_areas();
+    Glib::ustring error;
+    ASSERT_TRUE(areas.protect(rootIter, "swordfish", error)) << error.raw();
+    const std::string iconUnlocked = f_icon();
+    EXPECT_FALSE(iconUnlocked.empty());
+
+    ASSERT_TRUE(areas.lock(rootId, error)) << error.raw();
+    const std::string iconLocked = f_icon();
+    EXPECT_FALSE(iconLocked.empty());
+    EXPECT_TRUE(iconUnlocked != iconLocked) << "the icon did not change when the area locked";
+
+    ASSERT_TRUE(areas.unlock(rootId, "swordfish", error)) << error.raw();
+    EXPECT_TRUE(iconUnlocked == f_icon()) << "the icon did not change back when the area unlocked";
+
+    pWin->force_exit() = true;
+    remove_window(*pWin);
+}
+
+TEST(ProtectedAreaLock, IconFollowsLockAndUnlock)
+{
+    LockIconApp app;
     app.run(0, nullptr);
 }

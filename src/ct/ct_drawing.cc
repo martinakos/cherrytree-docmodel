@@ -1953,6 +1953,8 @@ void CtDrawingOverlay::_drawCanvas(const Cairo::RefPtr<Cairo::Context>& cr,
         }
         cr->move_to(tx, ty);
         layout->show_in_cairo_context(cr);
+        // drop the current point the text leaves, or an ellipse drawn next starts with a line from it
+        cr->begin_new_path();
         if (!ft.isIdentity()) {
             cr->restore();
         }

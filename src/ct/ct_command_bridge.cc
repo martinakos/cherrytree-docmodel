@@ -322,11 +322,13 @@ void CtCommandBridge::pushNodeCommand(std::unique_ptr<CtCommand> cmd)
         nameBefore = nodeIter.get_node_name().raw();
         pathBefore = CtMiscUtil::get_node_hierarchical_name(nodeIter, " / ", false/*for_filename*/);
     }
+    // asked before the command too: it may delete the node or move it out of the area
+    const gint64 areaIdBefore = _protectedAreaId(cmd->getNodeId());
     _currentOp = BridgeOp::ExecutingNodeOp;
     CtCommand* rawCmd = cmd.get();
     _commandManager.executeCommand(std::move(cmd));
     _currentOp = BridgeOp::None;
-    createTimelineEntry(rawCmd, rawCmd->getNodeId(), TimelineStep::Run, nameBefore, pathBefore);
+    createTimelineEntry(rawCmd, rawCmd->getNodeId(), TimelineStep::Run, nameBefore, pathBefore, areaIdBefore);
 
     // Restart an edit session so subsequent keystrokes are captured.
     // Without this, characters typed before the next cursor-change or
@@ -433,6 +435,7 @@ void CtCommandBridge::_undoRedo(const bool isUndo)
     spdlog::debug("CtCommandBridge::{} - about to {} '{}' for node {}",
                   opName, opName, cmd->getDescription(), affectedNodeId);
 
+    const gint64 areaIdBefore = _protectedAreaId(affectedNodeId);
     _inCommandExecution = true;
     _undoRedoGeneration++;
 
@@ -455,7 +458,8 @@ void CtCommandBridge::_undoRedo(const bool isUndo)
     if (success) {
         auto* doneCmd = isUndo ? _commandManager.peekRedoCommand() : _commandManager.peekUndoCommand();
         if (doneCmd) {
-            createTimelineEntry(doneCmd, affectedNodeId, isUndo ? TimelineStep::Undo : TimelineStep::Redo);
+            createTimelineEntry(doneCmd, affectedNodeId, isUndo ? TimelineStep::Undo : TimelineStep::Redo,
+                                "", "", areaIdBefore);
         }
     }
 
@@ -2830,6 +2834,7 @@ void CtCommandBridge::BridgeObserver::onNodeMoved(gint64 nodeId, gint64 newParen
                 // from now on these live in the blob, so their rows must go
                 subtreeIds.push_back(movedIter.get_node_id());
                 treeStore.pending_rm_db_nodes(subtreeIds);
+                areas.hide_timeline_content_of(movedIter);
             }
             else {
                 // back out in the open: they need rows of their own again
@@ -3052,14 +3057,27 @@ void CtCommandBridge::BridgeObserver::onNodeDrawingChanged(gint64 nodeId)
     }
 }
 
+gint64 CtCommandBridge::_protectedAreaId(const gint64 nodeId) const
+{
+    const CtProtectedAreas& areas = _pMainWin->get_protected_areas();
+    return areas.has_any() ? areas.enclosing_area_id(_pMainWin->get_tree_store().get_node_from_node_id(nodeId)) : 0;
+}
+
 void CtCommandBridge::createTimelineEntry(CtCommand* cmd, gint64 nodeId, TimelineStep step,
-                                          const std::string& nameBefore, const std::string& pathBefore)
+                                          const std::string& nameBefore, const std::string& pathBefore,
+                                          const gint64 areaIdBefore)
 {
     const bool isUndo = step == TimelineStep::Undo;
     if (!_pMainWin) return;
     if (!_pMainWin->get_ct_config()->timelineEnabled) return;
     auto* panel = _pMainWin->get_timeline_panel();
     if (!panel) return;
+    // The timeline is not encrypted: it does not get what is done inside a password protected area
+    const gint64 areaId = 0 != areaIdBefore ? areaIdBefore : _protectedAreaId(nodeId);
+    if (0 != areaId) {
+        panel->add_protected_entry(areaId);
+        return;
+    }
 
     // Extract shifts and apply to older entries
     std::vector<CtCommand::OffsetShift> shifts;
@@ -3095,6 +3113,10 @@ void CtCommandBridge::createTimelineEntry(CtCommand* cmd, gint64 nodeId, Timelin
     else if (not nameBefore.empty()) {
         entry.nodeName = nameBefore;
         entry.nodePath = pathBefore;
+    }
+    else if (step == TimelineStep::Run and _pMainWin->get_protected_areas().has_any()) {
+        // the end of an edit on a node that has just left the tree: its area was locked
+        return;
     }
     else {
         panel->find_node_name(nodeId, entry.nodeName, entry.nodePath);

@@ -44,6 +44,9 @@ private:
     CtTimelineStorage() = default;
     bool _open_db(const fs::path& dbPath);
     void _create_table();
+    // Once per file: rebuilds a file written without secure_delete, which may still
+    // hold the text of entries deleted from it
+    void _drop_old_deleted_data();
 
     sqlite3* _pDb{nullptr};
     fs::path _dbPath;

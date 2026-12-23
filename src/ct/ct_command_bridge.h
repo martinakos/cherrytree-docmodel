@@ -150,9 +150,14 @@ public:
     // What a timeline entry records: a command run, or a command undone or redone
     enum class TimelineStep { Run, Undo, Redo };
     // Create a timeline entry from a command and apply offset shifts to older entries;
-    // nameBefore/pathBefore name the node when the command removed it
+    // nameBefore/pathBefore name the node when the command removed it, areaIdBefore is
+    // the password protected area it was in before the command
     void createTimelineEntry(CtCommand* cmd, gint64 nodeId, TimelineStep step = TimelineStep::Run,
-                             const std::string& nameBefore = "", const std::string& pathBefore = "");
+                             const std::string& nameBefore = "", const std::string& pathBefore = "",
+                             gint64 areaIdBefore = 0);
+
+    // The password protected area the node is in, or is the root of; 0 when none
+    gint64 _protectedAreaId(gint64 nodeId) const;
 
     // Execute a node-structure command (add/delete/move/properties).
     // Flushes any active text/widget session first, then executes the command

@@ -24,6 +24,7 @@
 #include "ct_dialogs.h"
 #include "ct_storage_control.h"
 #include "ct_timeline_storage.h"
+#include "ct_timeline_panel.h"
 #include "ct_storage_xml.h"
 #include "ct_storage_sqlite.h"
 #include "ct_storage_multifile.h"
@@ -149,6 +150,8 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         doc->_password = password;
         doc->_extracted_file_path = extracted_file_path;
         doc->_storage.swap(pStorage);
+
+        doc->hide_protected_content_in_timeline_file();
 
         // Open the separate timeline storage if enabled and not encrypted
         if (doc->_pCtConfig->timelineEnabled and doc->_password.empty()) {
@@ -337,10 +340,8 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         if (doc->_pCtConfig->timelineEnabled and password.empty()) {
             doc->_timelineStorage = CtTimelineStorage::open(extracted_file_path, doc_type);
             if (doc->_timelineStorage) {
-                auto entries = pCtMainWin->get_timeline_panel()->get_all_entries();
-                if (!entries.empty()) {
-                    doc->_timelineStorage->writeEntries(entries);
-                }
+                // also when there are none: the file may be there, from a document overwritten
+                doc->_timelineStorage->writeEntries(pCtMainWin->get_timeline_panel()->get_all_entries());
             }
         }
 
@@ -452,6 +453,9 @@ bool CtStorageControl::save(bool need_vacuum, Glib::ustring& error)
             _timelineStorage->writeEntries(entries);
             _syncPending.timeline_to_write = false;
         }
+        if (not _timelineStorage and not _syncPending.timeline_nodes_to_hide.empty()) {
+            hide_protected_content_in_timeline_file(_syncPending.timeline_nodes_to_hide);
+        }
         // save changes
         if (not _storage->save_treestore(_extracted_file_path,
                                          _syncPending,
@@ -490,6 +494,7 @@ bool CtStorageControl::save(bool need_vacuum, Glib::ustring& error)
         _syncPending.fix_db_tables = false;
         _syncPending.bookmarks_to_write = false;
         _syncPending.timeline_to_write = false;
+        _syncPending.timeline_nodes_to_hide.clear();
         _syncPending.nodes_to_rm_set.clear();
         _syncPending.nodes_to_write_dict.clear();
 
@@ -875,6 +880,30 @@ void CtStorageControl::pending_edit_db_bookmarks()
 void CtStorageControl::pending_edit_db_timeline()
 {
     _syncPending.timeline_to_write = true;
+}
+
+void CtStorageControl::pending_hide_timeline_nodes(const std::vector<gint64>& node_ids, const gint64 area_id)
+{
+    for (const gint64 node_id : node_ids) _syncPending.timeline_nodes_to_hide[node_id] = area_id;
+}
+
+void CtStorageControl::hide_protected_content_in_timeline_file(const std::unordered_map<gint64, gint64>& area_by_node)
+{
+    const CtProtectedAreas& areas = _pCtMainWin->get_protected_areas();
+    if (not _password.empty() or (not areas.has_any() and area_by_node.empty())) return;
+
+    std::unique_ptr<CtTimelineStorage> pOpenedHere;
+    CtTimelineStorage* pTimelineStorage = _timelineStorage.get();
+    if (not pTimelineStorage) {
+        const CtDocType doc_type = fs::is_directory(_extracted_file_path) ?
+            CtDocType::MultiFile : fs::get_doc_type_from_file_ext(_extracted_file_path);
+        if (not fs::is_regular_file(CtTimelineStorage::get_timeline_file_path(_extracted_file_path, doc_type))) return;
+        pOpenedHere = CtTimelineStorage::open(_extracted_file_path, doc_type);
+        pTimelineStorage = pOpenedHere.get();
+        if (not pTimelineStorage) return;
+    }
+    std::vector<CtTimelineEntry> entries = pTimelineStorage->readEntries();
+    if (areas.hide_timeline_content(entries, area_by_node)) pTimelineStorage->writeEntries(entries);
 }
 
 void CtStorageControl::add_nodes_from_storage(const fs::path& file_path,

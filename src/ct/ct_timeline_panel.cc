@@ -176,6 +176,9 @@ void CtTimelinePanel::_update_group_summary(const Gtk::TreeModel::Row& row)
     if (numActions > 0) {
         // the time of the newest action
         const Gtk::TreeModel::Row newest = *row.children().begin();
+        if (1u == numActions and newest[_columns.colActionType] == PROTECTED_ACTION_TYPE) {
+            row[_columns.colOperation] = static_cast<Glib::ustring>(newest[_columns.colOperation]);
+        }
         row[_columns.colTimestamp] = static_cast<Glib::ustring>(newest[_columns.colTimestamp]);
         row[_columns.colTimestampRaw] = static_cast<gint64>(newest[_columns.colTimestampRaw]);
     }
@@ -220,10 +223,13 @@ void CtTimelinePanel::add_entry(const CtTimelineEntry& entry)
     }
 }
 
-void CtTimelinePanel::add_visit(const CtTreeIter& treeIter)
+void CtTimelinePanel::add_visit(const CtTreeIter& visitedIter)
 {
     const CtConfig* pConfig = _pCtMainWin->get_ct_config();
-    if (not pConfig->timelineEnabled or not pConfig->timelineShowVisits or _selectingNode or not treeIter) return;
+    if (not pConfig->timelineEnabled or not pConfig->timelineShowVisits or _selectingNode or not visitedIter) return;
+    // inside a password protected area the visit is to its root: the names below it are protected
+    const gint64 areaId = _pCtMainWin->get_protected_areas().enclosing_area_id(visitedIter);
+    const CtTreeIter treeIter = 0 == areaId ? visitedIter : _pCtMainWin->get_tree_store().get_node_from_node_id(areaId);
     auto topRows = _rTreeStore->children();
     if (not topRows.empty() and (*topRows.begin())[_columns.colNodeId] == treeIter.get_node_id()) return;
 
@@ -294,6 +300,41 @@ void CtTimelinePanel::remove_entries_for_node(gint64 nodeId)
         if (auto* pStorage = _pCtMainWin->get_ct_storage()) {
             pStorage->pending_edit_db_timeline();
         }
+    }
+}
+
+void CtTimelinePanel::add_protected_entry(const gint64 areaId)
+{
+    CtTimelineEntry entry = _pCtMainWin->get_protected_areas().protected_timeline_entry(areaId);
+    entry.timestamp = std::time(nullptr);
+    entry.useDay = _pCtMainWin->get_ct_config()->timelineUseDay;
+    if (entry.nodeName.empty()) find_node_name(areaId, entry.nodeName, entry.nodePath);
+
+    auto topRows = _rTreeStore->children();
+    if (not topRows.empty()) {
+        const Gtk::TreeModel::Row topRow = *topRows.begin();
+        if (topRow[_columns.colNodeId] == areaId and not topRow.children().empty()) {
+            const Gtk::TreeModel::Row newest = *topRow.children().begin();
+            if (newest[_columns.colActionType] == PROTECTED_ACTION_TYPE) {
+                _set_row(newest, entry); // the time of the last change
+                _update_group_summary(topRow);
+                if (auto* pStorage = _pCtMainWin->get_ct_storage()) {
+                    pStorage->pending_edit_db_timeline();
+                }
+                return;
+            }
+        }
+    }
+    add_entry(entry);
+}
+
+void CtTimelinePanel::hide_protected_content()
+{
+    std::vector<CtTimelineEntry> entries = get_all_entries();
+    if (not _pCtMainWin->get_protected_areas().hide_timeline_content(entries)) return;
+    _fill_groups(entries);
+    if (auto* pStorage = _pCtMainWin->get_ct_storage()) {
+        pStorage->pending_edit_db_timeline();
     }
 }
 
@@ -444,6 +485,11 @@ void CtTimelinePanel::_on_row_activated(const Gtk::TreeModel::Path& path, Gtk::T
         _on_group_activated(path, (*iter)[_columns.colNodeId]);
         return;
     }
+    if ((*iter)[_columns.colActionType] == PROTECTED_ACTION_TYPE) {
+        // nothing to replay: as a click on the entry of the node
+        _open_node((*iter)[_columns.colNodeId]);
+        return;
+    }
     const CtTimelineEntry entry = _get_row(*iter);
     if (_replayBusy) {
         _pendingEntry = entry;
@@ -484,6 +530,11 @@ void CtTimelinePanel::_on_group_activated(const Gtk::TreeModel::Path& path, cons
     // on an action replays
     if (_treeView.row_expanded(path)) _treeView.collapse_row(path);
     else _treeView.expand_row(path, false/*open_all*/);
+    _open_node(nodeId);
+}
+
+void CtTimelinePanel::_open_node(const gint64 nodeId)
+{
     if (_replayBusy) {
         _pendingEntry.reset();
         _pendingNodeId = nodeId;

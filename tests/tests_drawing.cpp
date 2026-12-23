@@ -30,6 +30,7 @@
 #include "ct_types.h"
 #include "gtest/gtest.h"
 #include <glibmm/regex.h>
+#include <pangomm/init.h>
 #include <cmath>
 #include <memory>
 
@@ -3418,4 +3419,40 @@ TEST_F(DrawingCommandTest, ClipboardClear_OnNewCopy_ResetsHasClipboard)
     // claims the clipboard — _clipboard.reset() is now called.
     CtDrawingOverlay::clearClipboard();
     EXPECT_FALSE(CtDrawingOverlay::hasClipboard());
+}
+
+// A text leaves its end as cairo's current point; an ellipse drawn next must not
+// start with a line from there
+TEST(DrawingRender, EllipseAfterTextHasNoLineToTheText)
+{
+    Pango::init(); // no application here to do it
+    CtDrawingCanvas canvas;
+    canvas.width = 300;
+    canvas.height = 100;
+    canvas.cornerRadius = 0;
+    canvas.bgOpacity = 1.0;
+
+    CtDrawingStroke text;
+    text.type = CtDrawingElementType::Text;
+    text.textContent = "a";
+    text.points = {{10, 40}};
+    CtDrawingStroke ellipse;
+    ellipse.type = CtDrawingElementType::Ellipse;
+    ellipse.points = {{200, 30}, {280, 80}};
+    canvas.strokes = {text, ellipse};
+
+    auto rSurface = Cairo::ImageSurface::create(Cairo::FORMAT_RGB24, 300, 100);
+    auto rContext = Cairo::Context::create(rSurface);
+    CtDrawingOverlay::render_for_export(rContext, canvas, 0/*originX*/, 0/*originY*/, 1.0/*scale*/);
+    rSurface->flush();
+
+    // the area between the two is blank
+    int numDrawn{0};
+    for (int y = 0; y < 100; ++y) {
+        const auto pRow = reinterpret_cast<const guint32*>(rSurface->get_data() + y * rSurface->get_stride());
+        for (int x = 60; x < 190; ++x) {
+            if ((pRow[x] & 0xffffffu) != 0xffffffu) ++numDrawn;
+        }
+    }
+    EXPECT_EQ(0, numDrawn);
 }

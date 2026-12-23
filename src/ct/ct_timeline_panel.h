@@ -46,10 +46,16 @@ public:
     void add_entry(const CtTimelineEntry& entry);
     // The user opened a node: an entry for it on top, when visits are shown and the
     // newest entry is on another node
-    void add_visit(const CtTreeIter& treeIter);
+    void add_visit(const CtTreeIter& visitedIter);
     // Action type of the saved entry that records a visit
     static constexpr const char* VISIT_ACTION_TYPE{"VIS"};
     void remove_entries_for_node(gint64 nodeId);
+    // Something was done inside a password protected area: only that is recorded, on the
+    // root of the area, once for each stay in it
+    void add_protected_entry(gint64 areaId);
+    static constexpr const char* PROTECTED_ACTION_TYPE{"PRT"};
+    // Replaces the entries on nodes that are now inside a password protected area
+    void hide_protected_content();
     void clear();
 
     std::vector<CtTimelineEntry> get_all_entries() const;
@@ -132,6 +138,8 @@ private:
     // An entry row starting with a visit: the visit as a saved entry
     void _set_group_visit(const Gtk::TreeModel::Row& row, const CtTimelineEntry& visit);
     CtTimelineEntry _get_group_visit(const Gtk::TreeModel::Row& row) const;
+    // Opens the node, stopping a running replay
+    void _open_node(gint64 nodeId);
     // Selects the node in the tree, without a replay
     void _select_node(gint64 nodeId);
     // Entries of a node with one of the given action types, newest first

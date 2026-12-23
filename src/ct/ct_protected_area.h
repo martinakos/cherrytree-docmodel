@@ -24,12 +24,14 @@
 #pragma once
 
 #include "ct_crypto.h"
+#include "ct_types.h"
 #include <glib.h>
 #include <glibmm/ustring.h>
 #include <sigc++/connection.h>
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class CtMainWin;
@@ -95,6 +97,22 @@ public:
     gint64 enclosing_area_id(CtTreeIter iter) const;
     std::vector<gint64> area_ids() const;
 
+    // The timeline is kept in a file of its own without encryption, so for what happens
+    // inside an area it only says "Visited" or "Protected", on the root of the area.
+    // The "Protected" entry for an area, without the time
+    CtTimelineEntry protected_timeline_entry(const gint64 areaId) const;
+    // The area of the node of a timeline entry, 0 when it is not in one. A node not in
+    // the tree (locked away, or deleted) is recognised by the path in the entry.
+    gint64 timeline_entry_area_id(const CtTimelineEntry& entry) const;
+    // Replaces the entries on nodes in areas, and on the nodes in areaByNode, with one
+    // "Protected" and one "Visited" entry for each stay in an area. The entries are
+    // newest first. False when there was nothing to replace.
+    bool hide_timeline_content(std::vector<CtTimelineEntry>& entries,
+                               const std::unordered_map<gint64, gint64>& areaByNode = {}) const;
+    // Does the same in the open timeline for a node now in an area and those below it;
+    // the timeline file is written with the document
+    void hide_timeline_content_of(CtTreeIter iter);
+
     // Node ids that must not get rows of their own: every descendant of every
     // protected root currently present in the tree. The roots themselves keep
     // their rows, so they stay visible while locked.
@@ -103,6 +121,7 @@ public:
     // lifecycle of one area
     bool protect(CtTreeIter rootIter, const std::string& password, Glib::ustring& rError);
     bool unprotect(const gint64 nodeId, const std::string& password, Glib::ustring& rError);
+    // the password is checked also when the area is already unlocked
     bool unlock(const gint64 nodeId, const std::string& password, Glib::ustring& rError);
     // re-seals an already unlocked area under a new password, with a fresh salt
     bool change_password(const gint64 nodeId, const std::string& newPassword, Glib::ustring& rError);

@@ -84,6 +84,11 @@ public:
     void pending_rm_db_nodes(const std::vector<gint64>& node_ids);
     void pending_edit_db_bookmarks();
     void pending_edit_db_timeline();
+    void pending_hide_timeline_nodes(const std::vector<gint64>& node_ids, const gint64 area_id);
+    // Replaces in the timeline file the entries on nodes inside password protected areas
+    // and on the given nodes. Also with the timeline off, when the document has a file
+    // from when it was on.
+    void hide_protected_content_in_timeline_file(const std::unordered_map<gint64, gint64>& area_by_node = {});
 
     /**
      * @brief Add the nodes from an external CT file to the current tree

@@ -27,8 +27,12 @@
 #include "ct_command_bridge.h"
 #include "ct_logging.h"
 #include "ct_command.h"
+#include "ct_storage_control.h"
+#include "ct_timeline_panel.h"
+#include "ct_misc_utils.h"
 
 #include <functional>
+#include <optional>
 #include <ctime>
 #include <glibmm/main.h>
 
@@ -278,6 +282,106 @@ gint64 CtProtectedAreas::enclosing_area_id(CtTreeIter iter) const
     return 0;
 }
 
+CtTimelineEntry CtProtectedAreas::protected_timeline_entry(const gint64 areaId) const
+{
+    CtTimelineEntry entry;
+    entry.nodeId = areaId;
+    entry.actionType = CtTimelinePanel::PROTECTED_ACTION_TYPE;
+    entry.actionDescription = _("Protected");
+    if (CtTreeIter rootIter = _pCtMainWin->get_tree_store().get_node_from_node_id(areaId)) {
+        entry.nodeName = rootIter.get_node_name().raw();
+        entry.nodePath = CtMiscUtil::get_node_hierarchical_name(rootIter, " / ", false/*for_filename*/);
+    }
+    return entry;
+}
+
+gint64 CtProtectedAreas::timeline_entry_area_id(const CtTimelineEntry& entry) const
+{
+    if (_records.empty()) return 0;
+    if (is_protected_root(entry.nodeId)) return entry.nodeId;
+    CtTreeStore& ctTreeStore = _pCtMainWin->get_tree_store();
+    if (CtTreeIter nodeIter = ctTreeStore.get_node_from_node_id(entry.nodeId)) {
+        return enclosing_area_id(nodeIter);
+    }
+    for (const auto& recordPair : _records) {
+        CtTreeIter rootIter = ctTreeStore.get_node_from_node_id(recordPair.first);
+        if (not rootIter) continue;
+        const std::string pathStart = CtMiscUtil::get_node_hierarchical_name(rootIter, " / ", false/*for_filename*/) + " / ";
+        if (str::startswith(entry.nodePath, pathStart)) return recordPair.first;
+    }
+    return 0;
+}
+
+bool CtProtectedAreas::hide_timeline_content(std::vector<CtTimelineEntry>& entries,
+                                             const std::unordered_map<gint64, gint64>& areaByNode) const
+{
+    std::vector<CtTimelineEntry> shown;
+    bool changed{false};
+    // the stay in an area being replaced: the positions of its entries in shown
+    gint64 currAreaId{0};
+    std::optional<size_t> protectedIdx, visitIdx;
+    for (CtTimelineEntry& entry : entries) {
+        gint64 areaId = timeline_entry_area_id(entry);
+        if (0 == areaId) {
+            const auto itArea = areaByNode.find(entry.nodeId);
+            if (areaByNode.end() != itArea) areaId = itArea->second;
+        }
+        if (areaId != currAreaId) {
+            currAreaId = areaId;
+            protectedIdx.reset();
+            visitIdx.reset();
+        }
+        if (0 == areaId) {
+            shown.push_back(std::move(entry));
+            continue;
+        }
+        const bool isVisit = CtTimelinePanel::VISIT_ACTION_TYPE == entry.actionType;
+        if (entry.nodeId != areaId or (not isVisit and CtTimelinePanel::PROTECTED_ACTION_TYPE != entry.actionType)) {
+            changed = true;
+        }
+        CtTimelineEntry hidden = protected_timeline_entry(areaId);
+        hidden.timestamp = entry.timestamp;
+        hidden.useDay = entry.useDay;
+        if (isVisit) {
+            hidden.actionType = entry.actionType;
+            hidden.actionDescription = entry.actionDescription;
+            // the visit that started the stay is the oldest, and comes after the actions
+            if (visitIdx) {
+                shown[*visitIdx] = std::move(hidden);
+                changed = true;
+                continue;
+            }
+            visitIdx = shown.size();
+        }
+        else {
+            if (protectedIdx) { // the newest is the one kept
+                changed = true;
+                continue;
+            }
+            protectedIdx = shown.size();
+            if (visitIdx) {
+                shown.insert(shown.begin() + *visitIdx, std::move(hidden));
+                std::swap(protectedIdx, visitIdx);
+                changed = true;
+                continue;
+            }
+        }
+        shown.push_back(std::move(hidden));
+    }
+    entries = std::move(shown);
+    return changed;
+}
+
+void CtProtectedAreas::hide_timeline_content_of(CtTreeIter iter)
+{
+    if (auto* pPanel = _pCtMainWin->get_timeline_panel()) pPanel->hide_protected_content();
+    if (auto* pStorage = _pCtMainWin->get_ct_storage()) {
+        std::vector<gint64> nodeIds = _descendant_ids(iter);
+        nodeIds.push_back(iter.get_node_id());
+        pStorage->pending_hide_timeline_nodes(nodeIds, enclosing_area_id(iter));
+    }
+}
+
 std::vector<gint64> CtProtectedAreas::_descendant_ids(CtTreeIter rootIter) const
 {
     std::vector<gint64> ids;
@@ -397,6 +501,7 @@ bool CtProtectedAreas::protect(CtTreeIter rootIter, const std::string& password,
     if (not descendantIds.empty()) {
         _pCtMainWin->get_tree_store().pending_rm_db_nodes(descendantIds);
     }
+    hide_timeline_content_of(rootIter);
     // and the root's own row must be rewritten, or the plaintext that was
     // already saved in its txt column would simply stay there
     rootIter.pending_edit_db_node_prop();
@@ -436,6 +541,9 @@ bool CtProtectedAreas::lock(const gint64 nodeId, Glib::ustring& rError)
 
     CtTreeIter rootIter = _pCtMainWin->get_tree_store().get_node_from_node_id(nodeId);
     if (not rootIter) { rError = _("Invalid node."); return false; }
+
+    // Typing in progress ends here, while its node is still in the tree
+    if (auto* pBridge = _pCtMainWin->get_command_bridge()) pBridge->endTextEditSession();
 
     if (not _reseal_from_tree(nodeId, rError)) return false;
 
@@ -484,6 +592,7 @@ bool CtProtectedAreas::lock(const gint64 nodeId, Glib::ustring& rError)
         CtCrypto::wipe(itKey->second);
         _derivedKeys.erase(itKey);
     }
+    _pCtMainWin->get_tree_store().update_node_aux_icon(rootIter);
 
     // The text view keeps rendering the buffer object it was handed, so
     // replacing a node's buffer does not by itself change what is on screen:
@@ -514,7 +623,6 @@ bool CtProtectedAreas::unlock(const gint64 nodeId, const std::string& password, 
 {
     auto itRecord = _records.find(nodeId);
     if (_records.end() == itRecord) { rError = _("This node is not password protected."); return false; }
-    if (is_unlocked(nodeId)) return true;
 
     CtTreeIter rootIter = _pCtMainWin->get_tree_store().get_node_from_node_id(nodeId);
     if (not rootIter) { rError = _("Invalid node."); return false; }
@@ -522,6 +630,15 @@ bool CtProtectedAreas::unlock(const gint64 nodeId, const std::string& password, 
     std::string derivedKey = CtCrypto::derive_key(password,
                                                   itRecord->second.envelope.kdfSalt,
                                                   itRecord->second.envelope.kdfIterations);
+    const auto itKey = _derivedKeys.find(nodeId);
+    if (_derivedKeys.end() != itKey) {
+        // nothing to restore, but the password still has to be the right one: changing
+        // it and removing the protection rely on this check
+        const bool rightPassword = not derivedKey.empty() and derivedKey == itKey->second;
+        CtCrypto::wipe(derivedKey);
+        if (not rightPassword) rError = _("Wrong Password");
+        return rightPassword;
+    }
     std::string payloadXml;
     if (not CtCrypto::unseal_with_key(itRecord->second.envelope, derivedKey, payloadXml)) {
         CtCrypto::wipe(derivedKey);
@@ -547,6 +664,10 @@ bool CtProtectedAreas::unlock(const gint64 nodeId, const std::string& password, 
     }
     _derivedKeys[nodeId] = std::move(derivedKey);
     _pCtMainWin->get_tree_store().update_node_aux_icon(rootIter);
+    // now that its nodes are in the tree, every entry an earlier version wrote on them
+    // can be recognised
+    if (auto* pPanel = _pCtMainWin->get_timeline_panel()) pPanel->hide_protected_content();
+    if (auto* pStorage = _pCtMainWin->get_ct_storage()) pStorage->hide_protected_content_in_timeline_file();
     timer_restart();
     return true;
 }
