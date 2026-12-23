@@ -400,63 +400,6 @@ bool CtList::char_iter_backward_to_newline(Gtk::TextIter& char_iter)
     return true;
 }
 
-void CtList::todo_lists_old_to_new_conversion()
-{
-    Gtk::TextIter curr_iter = _curr_buffer->begin();
-    bool keep_cleaning = false;
-    bool first_line = true;
-    while (curr_iter) {
-        bool fw_needed = true;
-        if ((first_line or curr_iter.get_char() == '\n') and curr_iter.forward_char()) {
-            first_line = false;
-            if (keep_cleaning) {
-                Gtk::TextIter iter_bis = curr_iter;
-                if (iter_bis.get_char() == ' ' and iter_bis.forward_char() and
-                    iter_bis.get_char() == ' ' and iter_bis.forward_char() and
-                    iter_bis.get_char() == ' ')
-                {
-                    bool no_stop = char_iter_forward_to_newline(curr_iter);
-                    _curr_buffer->remove_all_tags(iter_bis, curr_iter);
-                    if (no_stop) continue;
-                    else         break;
-                }
-                else {
-                    keep_cleaning = false;
-                }
-            }
-            if (curr_iter.get_char() == '[' and curr_iter.forward_char() and
-                (curr_iter.get_char() == ' ' or curr_iter.get_char() == 'X'))
-            {
-                auto middle_char = curr_iter.get_char();
-                if (curr_iter.forward_char() and curr_iter.get_char() == ']' and curr_iter.forward_char()) {
-                    Gtk::TextIter first_iter = curr_iter;
-                    first_iter.backward_chars(3);
-                    int iter_offset = first_iter.get_offset();
-                    _curr_buffer->erase(first_iter, curr_iter);
-                    auto todo_char = middle_char == ' ' ? _pCtConfig->charsTodo[0] : _pCtConfig->charsTodo[1];
-                    _curr_buffer->insert(_curr_buffer->get_iter_at_offset(iter_offset), todo_char);
-                    Gtk::TextIter curr_iter = _curr_buffer->get_iter_at_offset(iter_offset);
-                    if (middle_char != ' ') {
-                        first_iter = curr_iter;
-                        bool no_stop = char_iter_forward_to_newline(curr_iter);
-                        // print "%s(%s),%s(%s)" % (first_iter.get_char(), first_iter.get_offset(), curr_iter.get_char(), curr_iter.get_offset())
-                        _curr_buffer->remove_all_tags(first_iter, curr_iter);
-                        keep_cleaning = true;
-                        if (no_stop) continue;
-                        else         break;
-                    }
-                }
-            }
-            else {
-                fw_needed = false;
-            }
-        }
-        if (fw_needed and !char_iter_forward_to_newline(curr_iter)) {
-            break;
-        }
-    }
-}
-
 void CtList::renumber_following_numbered_items(Gtk::TextIter iter_from, int start_num, int level)
 {
     CtListInfo list_info = get_next_list_info_on_level(iter_from, level);
