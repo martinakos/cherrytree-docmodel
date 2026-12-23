@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Show the build errors and the failed tests found in log files as GitHub annotations.
+
+Usage: ci_report_tests.py LOG...
+Prints a table too, which goes to the summary page of the run when GITHUB_STEP_SUMMARY is set.
+"""
+
+import os
+import re
+import sys
+
+MAX_LINES = 60  # of one annotation
+MAX_ANNOTATIONS = 9  # GitHub shows 10 for each step
+
+# not anchored: a test can leave an unfinished line before these
+RUN = re.compile(r"\[ RUN      \] (\S+)")
+END = re.compile(r"\[ +(OK|FAILED|SKIPPED) +\] ([^\s,]+)")
+BUILD_ERROR = re.compile(r"\berror: |CMake Error|undefined reference|Undefined symbols|\bld: |collect2: ")
+
+
+def annotate(title, lines):
+    if len(lines) > MAX_LINES:
+        lines = lines[:MAX_LINES] + [f"... {len(lines) - MAX_LINES} more lines in the log"]
+    text = "\n".join(lines).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    title = title.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
+    print(f"::error title={title}::{text}")
+
+
+def parse_tests(lines):
+    """Return the passed and skipped test counts, and the output of each failed or unfinished test."""
+    passed, skipped, failed = 0, 0, []
+    current, output = None, []
+    for line in lines:
+        run = RUN.search(line)
+        if run:
+            current, output = run.group(1), []
+            continue
+        if not current:
+            continue
+        end = END.search(line)
+        if end and end.group(2) == current:
+            if end.group(1) == "FAILED":
+                failed.append((current, output))
+            elif end.group(1) == "SKIPPED":
+                skipped += 1
+            else:
+                passed += 1
+            current = None
+            continue
+        output.append(line)
+    if current:
+        failed.append((current + " did not finish (crash or time limit)", output[-MAX_LINES:]))
+    return passed, skipped, failed
+
+
+def main(paths):
+    rows = []
+    annotations = []
+    for path in paths:
+        name = os.path.splitext(os.path.basename(path))[0]
+        if not os.path.exists(path):
+            rows.append(f"| {name} | did not run |")
+            continue
+        with open(path, encoding="utf-8", errors="replace") as log:
+            lines = log.read().splitlines()
+        if name.startswith("run_tests"):
+            passed, skipped, failed = parse_tests(lines)
+            if passed + skipped + len(failed) == 0:
+                annotations.append((f"{name}: no test started", lines[-MAX_LINES:] or ["(no output)"]))
+                rows.append(f"| {name} | no test started |")
+                continue
+            rows.append(f"| {name} | {passed} passed, {skipped} skipped, {len(failed)} failed |")
+            annotations += [(f"{name}: {test}", output or ["(no output)"]) for test, output in failed]
+        else:
+            errors = [line for line in lines if BUILD_ERROR.search(line)]
+            rows.append(f"| {name} | {len(errors)} error lines |")
+            if errors:
+                annotations.append((f"{name}: {len(errors)} error lines", errors))
+
+    shown, rest = annotations[:MAX_ANNOTATIONS], annotations[MAX_ANNOTATIONS:]
+    for title, output in shown:
+        annotate(title, output)
+    if rest:
+        annotate(f"{len(rest)} more failures", [title for title, _ in rest])
+
+    table = "\n".join(["| Log | Result |", "|---|---|", *rows])
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(table + "\n")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main(sys.argv[1:])

@@ -139,7 +139,7 @@ jobs:
         run: |
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build'
           $portableDirs = @(Get-ChildItem $buildDir -Directory -Filter '*_win64_portable*')
-          $version = (Get-Item (Join-Path $buildDir 'cherrytree.exe')).VersionInfo.FileVersion
+          $version = (Get-Item (Join-Path $buildDir 'cherrytree-docmodel.exe')).VersionInfo.FileVersion
           $expectedPortableDirs = @(
             Join-Path $buildDir "cherrytree_${version}_win64_portable"
           )

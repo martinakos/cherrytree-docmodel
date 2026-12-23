@@ -14,10 +14,12 @@
 #include "ct_storage_control.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <poll.h>
+#endif
 
 using json = nlohmann::json;
 
@@ -769,6 +771,7 @@ void TestAgentServerApp::_run_tests(CtMainWin* pWin)
     EXPECT_NE(std::string::npos, call_err(pWin, "read_node", json::object()).find("Missing argument 'id'"));
     EXPECT_NE(std::string::npos, call_err(pWin, "read_node", {{"id", "abc"}}).find("Invalid arguments"));
 
+#ifndef _WIN32 // the server does not listen on Windows
     // --- a round trip through the socket ---
     {
         std::string error;
@@ -807,6 +810,7 @@ void TestAgentServerApp::_run_tests(CtMainWin* pWin)
         drain_events();
         EXPECT_FALSE(Glib::file_test(path, Glib::FILE_TEST_EXISTS));
     }
+#endif // !_WIN32
 }
 
 TEST(AgentServerGUI, AllTests)
