@@ -96,7 +96,8 @@ jobs:
           retention-days: 14
 
   macos:
-    runs-on: macos-latest
+    # often no macos-latest (macOS 26) machine is free, and the job is then cancelled
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - name: Checkout
