@@ -83,6 +83,6 @@ Open the preferences with `Shift+Alt+P`, or with **File > Preferences > Preferen
 
 ## Saving
 
-`Ctrl+S` saves the document. It is also saved automatically every minute when something has changed. You can change this, and the number of backup copies to keep, in **Preferences > Miscellaneous**.
+`Ctrl+S` saves the document. It is also saved automatically every 10 minutes when something has changed. You can change this, and the number of backup copies to keep, in **Preferences > Miscellaneous**.
 
 To choose the file format, see [Opening existing notes](existing-notes.md#file-formats).

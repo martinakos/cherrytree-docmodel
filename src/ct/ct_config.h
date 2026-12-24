@@ -73,15 +73,15 @@ public:
     bool                                        toolbarVisible{true};
     bool                                        statusbarVisible{true};
     bool                                        treeLinesVisible{false};
-    bool                                        winIsMaximised{false};
+    bool                                        winIsMaximised{true};
     int                                         winRect[4]{10, 10, 963, 630};
-    int                                         hpanedPos{170};
+    int                                         hpanedPos{349};
     int                                         vpanedPos{450};
     bool                                        treeVisible{true};
     bool                                        vteVisible{false};
     bool                                        menubarVisible{true};
     bool                                        timelinePanelVisible{false};
-    int                                         hpanedRightPos{250};
+    int                                         hpanedRightPos{555};
     CtRecentDocsFilepaths                       recentDocsFilepaths;
     CtLatestSearches                            latestSearches;
     CtLatestSearches                            latestReplaces;
@@ -100,24 +100,24 @@ public:
 #else
     bool                                        menubarInTitlebar{true};
 #endif
-    bool                                        showNodeNameHeader{true};
+    bool                                        showNodeNameHeader{false};
     bool                                        showNodeNameLabel{true};
-    int                                         nodesOnNodeNameHeader{3};
-    bool                                        nodesOnNodeNameHeaderAutoSize{false};
-    bool                                        nodesOnNodeNameHeaderFIFO{false};
+    int                                         nodesOnNodeNameHeader{8};
+    bool                                        nodesOnNodeNameHeaderAutoSize{true};
+    bool                                        nodesOnNodeNameHeaderFIFO{true};
     bool                                        nodeNameHeaderFullWidth{true};
-    bool                                        timelineEnabled{false};
+    bool                                        timelineEnabled{true};
     int                                         timelineMaxUseDays{30};
     int                                         timelineReplayCycles{3};
-    std::string                                 timelineHighlightColor{"#ffff00"};
-    bool                                        timelineShowIcons{false};
-    bool                                        timelineShowVisits{false};
+    std::string                                 timelineHighlightColor{"#f9f06b"};
+    bool                                        timelineShowIcons{true};
+    bool                                        timelineShowVisits{true};
     int                                         timelineUseDay{0};
     std::string                                 timelineLastOpenDate;
     bool                                        agentAccessEnabled{false};
     bool                                        agentConfirmDeletions{true};
     int                                         maxMatchesInPage{500};
-    int                                         toolbarIconSize{1};
+    int                                         toolbarIconSize{4};
     int                                         multipleWordsSearchType{0}; // 0: exact match, 1: disregard order (AND), 2: match any (OR)
     Glib::ustring                               currColour_fg;
     Glib::ustring                               currColour_bg;
@@ -125,7 +125,7 @@ public:
     CtColoursUserPalette                        coloursUserPalette;
 
     // [tree]
-    CtRestoreExpColl                            restoreExpColl{CtRestoreExpColl::FROM_STR};
+    CtRestoreExpColl                            restoreExpColl{CtRestoreExpColl::ALL_COLL};
     bool                                        nodesBookmExp{false};
     std::string                                 nodesIcons{CtConst::NODE_ICON_TYPE_CHERRY};
     bool                                        auxIconHide{false};
@@ -141,11 +141,11 @@ public:
     std::string                                 syntaxHighlighting{CtConst::RICH_TEXT_ID};
     std::string                                 autoSynHighl{CtConst::SYN_HIGHL_SHELL};
     std::string                                 rtStyleScheme{"user-1"};
-    std::string                                 ptStyleScheme{"user-1"};
+    std::string                                 ptStyleScheme{"user-2"};
     std::string                                 taStyleScheme{"user-2"};
     std::string                                 coStyleScheme{"cobalt-darkened"};
     bool                                        enableSpellCheck{false};
-    std::string                                 spellCheckLang;
+    std::string                                 spellCheckLang{"en_GB"};
     bool                                        showLineNumbers{false};
     bool                                        scrollBeyondLastLine{true};
     bool                                        spacesInsteadTabs{false};
@@ -156,7 +156,7 @@ public:
     int                                         textMarginRight{7};
     int                                         tabsWidth{4};
     int                                         anchorSize{20};
-    int                                         latexSizeDpi{140};
+    int                                         latexSizeDpi{200};
     int                                         embfileIconSize{48};
     bool                                        embfileShowFileName{true};
 #if defined(_WIN32) || defined(__APPLE__)
@@ -166,8 +166,8 @@ public:
 #endif
     bool                                        embfileMFNameOnDisk{false};
     int                                         embfileMaxSize{10};
-    bool                                        imageSizeUnitPixels{true};
-    bool                                        lineWrapping{true};
+    bool                                        imageSizeUnitPixels{false};
+    bool                                        lineWrapping{false};
     bool                                        autoSmartQuotes{true};
     bool                                        urlAutoLink{true};
     bool                                        camelCaseAutoLink{true};
@@ -184,8 +184,8 @@ public:
     std::string                                 vteShell{CtConst::VTE_SHELL_DEFAULT};
     bool                                        rtShowWhiteSpaces{false};
     bool                                        ptShowWhiteSpaces{true};
-    bool                                        rtHighlCurrLine{true};
-    bool                                        ptHighlCurrLine{true};
+    bool                                        rtHighlCurrLine{false};
+    bool                                        ptHighlCurrLine{false};
     bool                                        rtHighlMatchBra{false};
     bool                                        ptHighlMatchBra{true};
     int                                         spaceAroundLines{0};
@@ -221,23 +221,23 @@ public:
     std::string                                 folderlinkCustomAct{"xdg-open %s"};
 #endif
     // [codebox]
-    double                                      codeboxWidth{500};
-    double                                      codeboxHeight{100};
+    double                                      codeboxWidth{700};
+    double                                      codeboxHeight{400};
     bool                                        codeboxWidthPixels{true};
     bool                                        codeboxLineNum{false};
-    bool                                        codeboxMatchBra{true};
+    bool                                        codeboxMatchBra{false};
     std::string                                 codeboxSynHighl{CtConst::PLAIN_TEXT_ID};
-    bool                                        codeboxAutoResizeH{true};
+    bool                                        codeboxAutoResizeH{false};
     bool                                        codeboxAutoResizeW{false};
     // not saved: the fit choices of the CodeBox dialog, -1 follow the preferences, 0 fixed, 1 fit content
     int                                         codeboxDlgAutoResizeH{-1};
     int                                         codeboxDlgAutoResizeW{-1};
-    bool                                        codeboxWithToolbar{true};
+    bool                                        codeboxWithToolbar{false};
 
     // [table]
     int                                         tableRows{3};
     int                                         tableColumns{3};
-    int                                         tableColWidthDefault{60};
+    int                                         tableColWidthDefault{200};
     // 25 px is enough vertical room for a default rt font line; rich tables
     // pick this up in ct_actions_edit.cc as the row min-height. Light/heavy
     // tables ignore this value (the dialog spinbutton is disabled for them).
@@ -246,7 +246,7 @@ public:
 
     // [fonts]
     Glib::ustring                               rtFont{CtConst::FONT_RT_DEFAULT};
-    int                                         rtResetFontSize{0};
+    int                                         rtResetFontSize{12};
     Glib::ustring                               ptFont{CtConst::FONT_PT_DEFAULT};
     int                                         ptResetFontSize{0};
     Glib::ustring                               treeFont{CtConst::FONT_TREE_DEFAULT};
@@ -316,17 +316,17 @@ public:
     bool                                        systrayOn{false};
     bool                                        startOnSystray{false};
     bool                                        autosaveOn{true};
-    int                                         autosaveMinutes{1};
-    int                                         protectedAreaLockMinutes{5};
+    int                                         autosaveMinutes{10};
+    int                                         protectedAreaLockMinutes{1};
     bool                                        checkVersion{false};
     bool                                        wordCountOn{true};
-    bool                                        nodeSizeOn{false};
-    bool                                        subnodesOn{false};
+    bool                                        nodeSizeOn{true};
+    bool                                        subnodesOn{true};
     bool                                        reloadDocLast{true};
     bool                                        rememberRecentDocs{true};
     bool                                        showStartDialog{true};
     bool                                        winTitleShowDocDir{true};
-    bool                                        nodeNameHeaderShowFullPath{true};
+    bool                                        nodeNameHeaderShowFullPath{false};
     bool                                        modTimeSentinel{false};
     bool                                        backupCopy{true};
     int                                         backupNum{3};

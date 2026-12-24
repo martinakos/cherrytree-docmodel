@@ -29,10 +29,11 @@ The list keeps the last 100 steps, and it is empty when you open a document.
 
 The timeline lists the edits you made, and can replay each of them. It helps you remember what you were working on.
 
-### Turn it on
+### Open it
 
-1. Open the preferences (`Shift+Alt+P`), go to the **Timeline** page and tick **Enable Timeline**.
-2. Choose **View > Show/Hide Timeline Panel** (`Shift+F9`).
+Choose **View > Show/Hide Timeline Panel** (`Shift+F9`).
+
+To stop recording, open the preferences (`Shift+Alt+P`), go to the **Timeline** page and untick **Enable Timeline**.
 
 ![The timeline panel on the right side of the window](images/timeline-panel.png)
 

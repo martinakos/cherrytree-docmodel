@@ -32,7 +32,7 @@ A protected area locks:
 
 - when you close the document;
 - when you choose **Lock Protected Areas** (`Ctrl+Shift+L`), which locks every area;
-- after 5 minutes without activity. Change this in **Preferences > Miscellaneous**, in **Lock Password Protected Areas After**.
+- after 1 minute without activity. Change this in **Preferences > Miscellaneous**, in **Lock Password Protected Areas After**.
 
 When an area is locked, its subnodes disappear from the tree and its page is empty. Select the node and type the password to unlock it.
 

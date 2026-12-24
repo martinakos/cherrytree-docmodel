@@ -822,13 +822,13 @@ TEST(MiscUtilsGroup, config_imageSizeUnitPixels_roundtrip)
 
     {
         CtConfig cfgWrite{tmpPath};
-        ASSERT_TRUE(cfgWrite.imageSizeUnitPixels) << "default must be true (pixels)";
-        cfgWrite.imageSizeUnitPixels = false;
+        ASSERT_FALSE(cfgWrite.imageSizeUnitPixels) << "default must be false (percentage)";
+        cfgWrite.imageSizeUnitPixels = true;
         ASSERT_TRUE(cfgWrite.write_to_file(tmpPath));
     }
     {
         CtConfig cfgRead{tmpPath};
-        EXPECT_FALSE(cfgRead.imageSizeUnitPixels) << "persisted value must survive round-trip";
+        EXPECT_TRUE(cfgRead.imageSizeUnitPixels) << "persisted value must survive round-trip";
     }
 
     g_remove(tmpPath.c_str());
