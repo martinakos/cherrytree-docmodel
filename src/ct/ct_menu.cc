@@ -942,27 +942,23 @@ std::vector<Gtk::Toolbar*> CtMenu::build_toolbars(Gtk::MenuToolButton*& pRecentD
     pUndoMenuToolButton = nullptr;
     pRedoMenuToolButton = nullptr;
     pToggleDrawingModeButton = nullptr;
+    // the toolbar is configurable: a button may not be there
+    auto f_get_button = [this](const char* id, auto*& pButton){
+        if (not pButton and gtk_builder_get_object(_rGtkBuilder->gobj(), id)) {
+            _rGtkBuilder->get_widget(id, pButton);
+        }
+    };
     std::vector<Gtk::Toolbar*> toolbars;
     for (const auto& toolbar_str : _get_ui_str_toolbars()) {
         Gtk::Toolbar* pToolbar = nullptr;
         _rGtkBuilder->add_from_string(toolbar_str);
         _rGtkBuilder->get_widget("ToolBar" + std::to_string(toolbars.size()), pToolbar);
         toolbars.push_back(pToolbar);
-        if (not pRecentDocsMenuToolButton) {
-            _rGtkBuilder->get_widget("RecentDocs", pRecentDocsMenuToolButton);
-        }
-        if (not pToolButtonSave) {
-            _rGtkBuilder->get_widget("ct_save", pToolButtonSave);
-        }
-        if (not pUndoMenuToolButton) {
-            _rGtkBuilder->get_widget("act_undo", pUndoMenuToolButton);
-        }
-        if (not pRedoMenuToolButton) {
-            _rGtkBuilder->get_widget("act_redo", pRedoMenuToolButton);
-        }
-        if (not pToggleDrawingModeButton) {
-            _rGtkBuilder->get_widget("toggle_drawing_mode", pToggleDrawingModeButton);
-        }
+        f_get_button("RecentDocs", pRecentDocsMenuToolButton);
+        f_get_button("ct_save", pToolButtonSave);
+        f_get_button("act_undo", pUndoMenuToolButton);
+        f_get_button("act_redo", pRedoMenuToolButton);
+        f_get_button("toggle_drawing_mode", pToggleDrawingModeButton);
     }
     return toolbars;
 }
