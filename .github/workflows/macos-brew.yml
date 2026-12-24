@@ -1,5 +1,8 @@
 name: MacOS/Brew
-on: [workflow_dispatch]
+on: # TEMPORARY push, to try the build
+  push:
+    branches: [ci/windows-macos]
+  workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
