@@ -49,7 +49,8 @@ def parse_tests(lines):
                 passed += 1
             current = None
             continue
-        output.append(line)
+        if "[info]" not in line:
+            output.append(line)
     if current:
         failed.append((current + " did not finish (crash or time limit)", output[-MAX_LINES:]))
     return passed, skipped, failed
