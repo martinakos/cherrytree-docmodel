@@ -32,9 +32,15 @@ chmod +x CherryTree-DocModel-*.AppImage
 ./CherryTree-DocModel-*.AppImage
 ```
 
-### Windows and macOS
+### Windows
 
-There are no ready-made packages for Windows or macOS.
+Download the installer, `cherrytree-docmodel_VERSION_win64_setup.exe`, and run it. It is for 64-bit Windows.
+
+The installer is not signed, so Windows may show a warning before it runs. Choose **More info**, then **Run anyway**.
+
+### macOS
+
+There is no ready-made package for macOS.
 
 ## Using it next to the original CherryTree
 
