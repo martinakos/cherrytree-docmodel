@@ -13,8 +13,7 @@ if (!$env:GITHUB_ACTIONS) { throw 'Only for the GitHub workflows' }
 $originalUrl = 'https://github.com/giuspen/cherrytree/releases/download/v1.7.4/cherrytree_1.7.4.0_win64_setup.exe'
 $originalSetup = Join-Path $env:RUNNER_TEMP 'original_setup.exe'
 $originalExe = Join-Path $env:ProgramFiles 'CherryTree\ucrt64\bin\cherrytree.exe'
-$docModelDir = Join-Path $env:ProgramFiles 'CherryTree DocModel'
-$docModelExe = Join-Path $docModelDir 'ucrt64\bin\cherrytree-docmodel.exe'
+$docModelExe = Join-Path $env:ProgramFiles 'CherryTree DocModel\ucrt64\bin\cherrytree-docmodel.exe'
 
 function Assert([bool] $Condition, [string] $Message) {
   if (!$Condition) {
@@ -36,6 +35,11 @@ function Get-FileType([string] $Extension) {
   if ($key) { $key.GetValue('') }
 }
 
+function Get-Uninstaller {
+  $key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AD89BD72-1B1A-441F-B01C-30C4612A4A16}_is1'
+  (Get-ItemProperty $key).UninstallString.Trim('"')
+}
+
 function Assert-Original([string] $When) {
   Assert (Test-Path $originalExe) "the original is installed $When"
   Assert ((Get-FileType '.ctb') -eq 'CherryTreeB') "the original opens its documents $When"
@@ -44,6 +48,7 @@ function Assert-Original([string] $When) {
 function Assert-DocModel([string] $When) {
   Assert (Test-Path $docModelExe) "DocModel is installed $When"
   Assert ((Get-FileType '.ctbx') -eq 'CherryTreeDocModelB') "DocModel opens its documents $When"
+  Assert (Test-Path (Get-Uninstaller)) "the uninstaller of DocModel is there $When"
 }
 
 Invoke-WebRequest -UseBasicParsing $originalUrl -OutFile $originalSetup
@@ -77,7 +82,7 @@ Assert (!$opened.HasExited) 'the installed program keeps running'
 $opened | Stop-Process -Force
 $opened.WaitForExit()
 
-Install (Join-Path $docModelDir 'unins000.exe')
+Install (Get-Uninstaller)
 for ($i = 0; $i -lt 30 -and (Test-Path $docModelExe); ++$i) { Start-Sleep 1 }
 Assert (!(Test-Path $docModelExe)) 'DocModel is uninstalled'
 Assert (!(Get-FileType '.ctbx')) 'its file type is removed'
