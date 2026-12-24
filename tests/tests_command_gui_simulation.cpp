@@ -7567,22 +7567,23 @@ static void _test_rich_cell_copy_image_no_stranded_tracking(CtMainWin* pWin)
 
     // The clipboard must carry the rich-text target so the image can be pasted back.
     auto clipTargets = Gtk::Clipboard::get()->wait_for_targets();
+    const std::string clipHas = "the clipboard has: " + str::join(clipTargets, ", ");
 #ifndef _WIN32 // there an image does not work together with other targets, so it is set alone
     EXPECT_NE(std::find(clipTargets.begin(), clipTargets.end(),
                         Glib::ustring(CtConst::TARGET_CTD_RICH_TEXT)),
               clipTargets.end())
         << "Clipboard must carry " << CtConst::TARGET_CTD_RICH_TEXT
-        << " after copying an image from a rich cell; it has: " << str::join(clipTargets, ", ");
+        << " after copying an image from a rich cell; " << clipHas;
 #endif
     // a picture alone is offered as a picture, as a screenshot is, with no HTML or text
     // for web pages to take instead
     auto f_has_target = [&](const Glib::ustring& target) {
         return std::find(clipTargets.begin(), clipTargets.end(), target) != clipTargets.end();
     };
-    EXPECT_TRUE(f_has_target(CtConst::TARGETS_IMAGES[0]));
-    EXPECT_FALSE(f_has_target(CtConst::TARGETS_HTML[0]));
-    EXPECT_FALSE(f_has_target(CtConst::TARGETS_HTML[1]));
-    EXPECT_FALSE(f_has_target(CtConst::TARGET_CTD_PLAIN_TEXT));
+    EXPECT_TRUE(f_has_target(CtConst::TARGETS_IMAGES[0])) << clipHas;
+    EXPECT_FALSE(f_has_target(CtConst::TARGETS_HTML[0])) << clipHas;
+    EXPECT_FALSE(f_has_target(CtConst::TARGETS_HTML[1])) << clipHas;
+    EXPECT_FALSE(f_has_target(CtConst::TARGET_CTD_PLAIN_TEXT)) << clipHas;
 
     // Cleanup
     while (pBridge->canUndo()) pActions->requested_step_back();
