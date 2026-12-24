@@ -110,10 +110,8 @@ bool remove(const path& p);
 path get_cherrytree_datadir();
 path get_cherrytree_localedir();
 path get_cherrytree_configdir();
-// The settings of the original CherryTree, that DocModel used too before it had its own folder
+// The settings of the original CherryTree, not used by DocModel
 path get_original_cherrytree_configdir();
-// If dirTo does not exist yet, create it as a copy of dirFrom. Returns true if it did.
-bool copy_configdir_if_missing(const path& dirFrom, const path& dirTo);
 path get_cherrytree_print_page_setup_cfg_filepath();
 path get_cherrytree_langcfg_filepath();
 path get_cherrytree_logcfg_filepath();

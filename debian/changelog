@@ -2,8 +2,8 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
 
   * Windows: an installer is part of the release. It installs next to the
     original CherryTree. OCR and AI agent access work on Windows too
-  * Settings have their own folder, cherrytree-docmodel. The first start
-    copies the settings of the folder shared with the original CherryTree
+  * Settings have their own folder, cherrytree-docmodel, separate from the
+    one of the original CherryTree
   * New default settings: white page with black text, larger toolbar icons,
     maximized window, no line wrapping, timeline on, autosave every 10
     minutes, protected areas lock after 1 minute
