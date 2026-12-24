@@ -254,6 +254,15 @@ jobs:
           retention-days: 3
           overwrite: true
           if-no-files-found: error
+      - name: Look at a release # TEMPORARY
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $setup = (Resolve-Path 'build\cherrytree-docmodel_*_win64_setup.exe').Path
+          $release = gh release view 'v1.7.4-docmodel.23' --json tagName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "::notice title=Release::$setup $release"
       - name: Upload to release
         if: startsWith(github.ref, 'refs/tags/')
         shell: powershell
