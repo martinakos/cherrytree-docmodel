@@ -2199,11 +2199,12 @@ void TestTimelineRebuiltTableApp::on_activate()
     }
     ASSERT_TRUE(hasRichTable);
 
-    // bold the text above the table
+    // underline the text before the table: unlike bold it keeps the width of the text, which
+    // could make the table go to the next line in one of the states only
     auto buffer = pWin->curr_buffer();
     panel->clear();
     buffer->select_range(buffer->begin(), buffer->get_iter_at_offset(4));
-    pActions->apply_tag_bold();
+    pActions->apply_tag_underline();
     drainEvents();
     ASSERT_FALSE(panel->get_all_entries().empty());
 
