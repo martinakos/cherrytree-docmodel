@@ -24,11 +24,12 @@ jobs:
           $setup = (Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1).FullName
           $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$env:USERPROFILE\Downloads\CherryTree DocModel`"" -PassThru -Wait
           "exit code $($p.ExitCode)"
-          mkdir docs | Out-Null
-          python ci_try\make_docs.py docs
+          mkdir try_docs | Out-Null
+          python ci_try\make_docs.py try_docs
           $exe = "$env:USERPROFILE\Downloads\CherryTree DocModel\ucrt64\bin\cherrytree-docmodel.exe"
           foreach ($doc in 'good', 'bare') {
-            $p = Start-Process $exe -ArgumentList "docs\$doc.ctb", '-x', "docs\ps_$doc", '-w' -PassThru -RedirectStandardOutput "docs\ps_$doc.log" -Wait
+            $p = Start-Process $exe -ArgumentList "try_docs\$doc.ctb", '-x', "try_docs\ps_$doc", '-w' -PassThru -RedirectStandardOutput "try_docs\ps_$doc.log"
+            if (!$p.WaitForExit(100000)) { $p.Kill() }
           }
       - uses: msys2/setup-msys2@v2
         with:
@@ -41,10 +42,10 @@ jobs:
           set +e +o pipefail
           EXE="$(cygpath -u "$USERPROFILE")/Downloads/CherryTree DocModel/ucrt64/bin/cherrytree-docmodel.exe"
           for doc in good bare; do
-            timeout 100 "$EXE" docs/$doc.ctb -x docs/pipe_$doc -w 2>&1 | cat > docs/pipe_$doc.log
-            timeout 100 script -qec "'$EXE' docs/$doc.ctb -x docs/pty_$doc -w" docs/pty_$doc.log > /dev/null < /dev/null
+            timeout 100 "$EXE" try_docs/$doc.ctb -x try_docs/pipe_$doc -w 2>&1 | cat > try_docs/pipe_$doc.log
+            timeout 100 script -qec "'$EXE' try_docs/$doc.ctb -x try_docs/pty_$doc -w" try_docs/pty_$doc.log > /dev/null < /dev/null
           done
           for how in ps pipe pty; do for doc in good bare; do
-            text="$how $doc: messages about latex: $(grep -a -c 'GetExitCodeProcess' docs/${how}_$doc.log), images: $(find docs/${how}_$doc -name '*.png' | wc -l)%0A$(grep -a 'GetExitCode\|error\|critical' docs/${how}_$doc.log | head -5 | tr -d '\r' | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            text="$how $doc: messages about latex: $(grep -a -c 'GetExitCodeProcess' try_docs/${how}_$doc.log), images: $(find try_docs/${how}_$doc -name '*.png' | wc -l)%0A$(grep -a 'GetExitCode\|error\|critical' try_docs/${how}_$doc.log | head -5 | tr -d '\r' | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
             echo "::notice title=$how $doc::$text"
           done; done
