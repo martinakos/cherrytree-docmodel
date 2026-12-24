@@ -1,0 +1,62 @@
+name: TEMPORARY installer check
+on:
+  push:
+    branches: [ci/windows-macos]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [updates-before, updates-after, check-1, check-2, check-3]
+    name: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: cherrytree-unsigned
+          path: old
+          run-id: 51557269951
+          github-token: ${{ github.token }}
+      - name: Build the new installer from the files of the old one
+        shell: powershell
+        run: |
+          $old = (Get-ChildItem old -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          Start-Process $old -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$env:RUNNER_TEMP\old" -Wait
+          New-Item -ItemType Directory build | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\old" build\cherrytree_1.7.4.0_win64_portable -Recurse
+          Remove-Item build\cherrytree_1.7.4.0_win64_portable\unins*
+          Copy-Item build\cherrytree_1.7.4.0_win64_portable\ucrt64\bin\cherrytree-docmodel.exe build\
+          Start-Process "$env:RUNNER_TEMP\old\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Start-Sleep 5
+          $source = if ('${{ matrix.what }}' -eq 'updates-before') { 'scripts\before.iss' } else { 'scripts\cherrytree.iss' }
+          $iss = Get-Content $source -Raw
+          $iss.Replace('Compression=lzma2', 'Compression=zip/1').Replace('SolidCompression=yes', 'SolidCompression=no') | Set-Content scripts\quick.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q scripts\quick.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Updates
+        if: startsWith(matrix.what, 'updates')
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path 'build\cherrytree-docmodel_*_win64_setup.exe').Path
+          $dir = Join-Path $env:ProgramFiles 'CherryTree DocModel'
+          $key = 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AD89BD72-1B1A-441F-B01C-30C4612A4A16}_is1'
+          $out = @()
+          for ($i = 0; $i -lt 13; ++$i) {
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+            $null = $p.Handle
+            $p.WaitForExit()
+            Start-Sleep 3
+            $u = (Get-ItemProperty $key).UninstallString.Trim('"')
+            $files = (Get-ChildItem $dir -Filter 'unins*' | ForEach-Object Name) -join ' '
+            $out += "$i exit $($p.ExitCode), registered $(Split-Path $u -Leaf) exists $(Test-Path $u), files: $files"
+          }
+          Write-Host ('::notice title=Updates::' + ($out -join '%0A'))
+      - name: Check
+        if: startsWith(matrix.what, 'check')
+        shell: powershell
+        run: scripts\ci_installer.ps1 (Resolve-Path 'build\cherrytree-docmodel_*_win64_setup.exe').Path
