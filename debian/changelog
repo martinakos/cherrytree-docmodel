@@ -4,6 +4,11 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
     original CherryTree. OCR and AI agent access work on Windows too
   * Settings have their own folder, cherrytree-docmodel. The first start
     copies the settings of the folder shared with the original CherryTree
+  * New default settings: white page with black text, larger toolbar icons,
+    maximized window, no line wrapping, timeline on, autosave every 10
+    minutes, protected areas lock after 1 minute
+  * AppImage: it did not find its data, so it did not read the text in
+    images, and had no styles for the HTML export and no guide for AI agents
   * Protected areas:
     - the timeline no longer stores text typed in an unlocked area, or the
       names of its nodes
