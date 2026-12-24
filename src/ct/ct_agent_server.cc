@@ -508,7 +508,8 @@ std::string checked_input_path(CtAgentCtx& ctx, const std::string& pathArg)
     const CtConfig* pConfig = ctx.pWin->get_ct_config();
     std::vector<std::string> forbiddenDirs{Glib::build_filename(home, ".ssh"),
                                            Glib::build_filename(home, ".gnupg"),
-                                           real_path(fs::get_cherrytree_configdir().string())};
+                                           real_path(fs::get_cherrytree_configdir().string()),
+                                           real_path(fs::get_original_cherrytree_configdir().string())};
     if (pConfig->customBackupDirOn) forbiddenDirs.push_back(real_path(pConfig->customBackupDir));
     for (const std::string& dir : forbiddenDirs) {
         if (is_path_under(realPath, dir)) {

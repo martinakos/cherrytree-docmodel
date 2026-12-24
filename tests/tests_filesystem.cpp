@@ -392,3 +392,38 @@ TEST(FileSystemGroup, embedded_file_multifile_symlinks_are_rejected)
 
     fs::remove_all(tempDir);
 }
+
+TEST(FileSystemGroup, copy_configdir_if_missing)
+{
+    g_autofree gchar* pTempDir = g_dir_make_tmp("ct_configdir_XXXXXX", nullptr);
+    ASSERT_TRUE(pTempDir);
+    const fs::path tempDir{pTempDir};
+    const fs::path original = tempDir / "cherrytree";
+    const fs::path own = tempDir / "cherrytree-docmodel";
+
+    // a new user: nothing to copy
+    ASSERT_FALSE(fs::copy_configdir_if_missing(original, own));
+    ASSERT_FALSE(fs::exists(own));
+
+    const std::string iconName{"\xd0\xb8\xd0\xba\xd0\xbe\xd0\xbd\xd0\xb0.svg"};
+    ASSERT_EQ(0, g_mkdir_with_parents((original / "styles").c_str(), 0755));
+    ASSERT_EQ(0, g_mkdir_with_parents((original / "icons").c_str(), 0755));
+    Glib::file_set_contents((original / "config.cfg").string(), "first");
+    Glib::file_set_contents((original / "styles" / "user-style-1.xml").string(), "style");
+    Glib::file_set_contents((original / "icons" / iconName).string(), "icon");
+
+    // the first start copies everything and leaves the original as it is
+    ASSERT_TRUE(fs::copy_configdir_if_missing(original, own));
+    ASSERT_EQ("first", Glib::file_get_contents((own / "config.cfg").string()));
+    ASSERT_EQ("style", Glib::file_get_contents((own / "styles" / "user-style-1.xml").string()));
+    ASSERT_EQ("icon", Glib::file_get_contents((own / "icons" / iconName).string()));
+    ASSERT_EQ("first", Glib::file_get_contents((original / "config.cfg").string()));
+    ASSERT_EQ(2u, fs::get_dir_entries(tempDir).size()); // no temporary folder is left
+
+    // after that the two are separate
+    Glib::file_set_contents((original / "config.cfg").string(), "second");
+    ASSERT_FALSE(fs::copy_configdir_if_missing(original, own));
+    ASSERT_EQ("first", Glib::file_get_contents((own / "config.cfg").string()));
+
+    fs::remove_all(tempDir);
+}

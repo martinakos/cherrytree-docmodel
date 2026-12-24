@@ -82,15 +82,6 @@ void CtConfig::move_from_tmp()
 bool CtConfig::_load_from_file()
 {
     move_from_tmp();
-#ifdef _WIN32
-    // compatibility with old pygtk2 version
-    if (not fs::exists(_configFilepath)) {
-        const std::string old_pygtk2_filepath = str::replace(_configFilepath.string(), "\\Local\\", "\\Roaming\\");
-        if (fs::exists(old_pygtk2_filepath)) {
-            fs::copy_file(old_pygtk2_filepath, _configFilepath);
-        }
-    }
-#endif // _WIN32
     if (fs::exists(_configFilepath)) {
 #if GTKMM_MAJOR_VERSION >= 4
         _uKeyFile = Glib::KeyFile::create();

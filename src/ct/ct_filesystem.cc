@@ -547,7 +547,46 @@ fs::path get_cherrytree_configdir()
     if (not _portableConfigDir.empty()) {
         return _portableConfigDir;
     }
+    return Glib::build_filename(Glib::get_user_config_dir(), CtConst::APP_BIN_NAME);
+}
+
+fs::path get_original_cherrytree_configdir()
+{
     return Glib::build_filename(Glib::get_user_config_dir(), CtConst::APP_NAME);
+}
+
+static bool _copy_dir(const fs::path& dirFrom, const fs::path& dirTo)
+{
+    if (g_mkdir_with_parents(dirTo.c_str(), 0755) < 0) return false;
+    for (const fs::path& from : get_dir_entries(dirFrom)) {
+        const fs::path to = dirTo / from.filename();
+        if (is_directory(from)) {
+            if (not _copy_dir(from, to)) return false;
+        }
+        else if (is_regular_file(from) and not copy_file(from, to)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool copy_configdir_if_missing(const fs::path& dirFrom, const fs::path& dirTo)
+{
+    if (exists(dirTo) or not is_directory(dirFrom)) return false;
+    // the folder gets its final name when it is complete: half a copy would never be completed
+    const fs::path dirTmp{dirTo.string() + ".tmp" + std::to_string(getpid())};
+    bool copied{false};
+    try {
+        copied = _copy_dir(dirFrom, dirTmp) and 0 == g_rename(dirTmp.c_str(), dirTo.c_str());
+    }
+    catch (Glib::Error& error) {
+        g_warning("%s", std::string(error.what()).c_str());
+    }
+    if (not copied) {
+        g_warning("Could not copy the settings from %s to %s", dirFrom.c_str(), dirTo.c_str());
+        if (exists(dirTmp)) (void)remove_all(dirTmp);
+    }
+    return copied;
 }
 
 std::optional<fs::path> get_cherrytree_logdir()
