@@ -134,6 +134,8 @@ endif()
 if(MINGW)
   # BCryptGenRandom, used by CtCrypto::random_bytes
   target_link_libraries(cherrytree_shared bcrypt)
+  # sockets, used by the AI agent (MCP) server
+  target_link_libraries(cherrytree_shared ws2_32)
 endif()
 if(USE_SHARED_FMT_SPDLOG)
   target_link_libraries(cherrytree_shared
