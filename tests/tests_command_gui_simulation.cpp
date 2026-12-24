@@ -8376,8 +8376,15 @@ void TestRichCellImageCopyPasteApp::on_activate()
     _test_rich_cell_image_resize_uses_original(pWin);
     _test_rich_cell_image_zoom_after_buffer_rebuild(pWin);
     _test_rich_cell_image_zoom_after_column_paste(pWin);
-    _test_rich_cell_image_zoom_after_paste_outside(pWin);
-    _test_rich_cell_image_zoom_after_paste_into_rich_cell(pWin);
+#ifdef _WIN32
+    const bool imageCopiedInOwnFormat{false}; // the image is copied as a picture only
+#else
+    const bool imageCopiedInOwnFormat{true};
+#endif
+    if (imageCopiedInOwnFormat) {
+        _test_rich_cell_image_zoom_after_paste_outside(pWin);
+        _test_rich_cell_image_zoom_after_paste_into_rich_cell(pWin);
+    }
     _test_rich_cell_addEmbeddedWidget_applies_current_zoom(pWin);
     _test_rich_cell_image_delete(pWin);
 
