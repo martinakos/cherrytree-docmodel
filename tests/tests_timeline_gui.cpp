@@ -2129,6 +2129,7 @@ struct DrawnBelowTable
     Gtk::TextView* pTextView{nullptr};
     CtDrawingOverlay* pOverlay{nullptr};
     std::vector<int> endY; // screen y of the buffer end, added when it differs from the previous frame
+    std::string frames; // about the frames in endY, to understand a failure
     bool recording{false};
     static gboolean on_draw(GtkWidget*, cairo_t*, gpointer data)
     {
@@ -2139,7 +2140,15 @@ struct DrawnBelowTable
         p->pTextView->get_visible_rect(visible);
         p->pTextView->get_iter_location(p->pTextView->get_buffer()->end(), end);
         const int y = end.get_y() - visible.get_y();
-        if (p->endY.empty() or p->endY.back() != y) p->endY.push_back(y);
+        if (p->endY.empty() or p->endY.back() != y) {
+            p->endY.push_back(y);
+            p->frames += fmt::format("\n{} ms: y {}, view {}x{}, scroll {}, chars {}, widgets", g_get_monotonic_time() / 1000, y,
+                                     visible.get_width(), visible.get_height(), visible.get_y(), p->pTextView->get_buffer()->get_char_count());
+            p->pTextView->foreach([p](Gtk::Widget& widget) {
+                const Gtk::Allocation allocation = widget.get_allocation();
+                p->frames += fmt::format(" {}x{} at {}", allocation.get_width(), allocation.get_height(), allocation.get_y());
+            });
+        }
         return FALSE;
     }
 };
@@ -2224,7 +2233,7 @@ void TestTimelineRebuiltTableApp::on_activate()
     drawn.recording = false;
     EXPECT_TRUE(sawReplay);
     ASSERT_FALSE(drawn.endY.empty());
-    EXPECT_EQ(drawn.endY.size(), 1u) << "what is below the rich table moved during the replay";
+    EXPECT_EQ(drawn.endY.size(), 1u) << "what is below the rich table moved during the replay" << drawn.frames;
 
     panel->clear();
     while (pBridge->canUndo()) pActions->requested_step_back();
