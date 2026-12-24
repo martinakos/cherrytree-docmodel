@@ -2218,14 +2218,17 @@ void TestTimelineRebuiltTableApp::on_activate()
         gtk_main_iteration_do(false);
         g_usleep(1000);
     }
-    drawn.recording = true;
+    // where the window cannot be this tall, as on a small screen, the replay first scrolls to
+    // the change: the position before it does not count then
+    auto vAdj = pWin->getScrolledwindowText().get_vadjustment();
+    drawn.recording = vAdj->get_upper() <= vAdj->get_page_size();
     auto& tv = panel->getTreeView();
     tv.row_activated(timeline_action_path(panel, 0), *tv.get_column(0));
     bool sawReplay{false};
     const gint64 deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     while (g_get_monotonic_time() < deadline) {
         gtk_main_iteration_do(false);
-        if (panel->isReplaying()) sawReplay = true;
+        if (panel->isReplaying()) sawReplay = drawn.recording = true;
         else if (sawReplay) break;
         g_usleep(1000);
     }
