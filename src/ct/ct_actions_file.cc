@@ -481,8 +481,8 @@ void CtActions::toggle_agent_access()
     const std::string jsonEntry = "\"cherrytree\": {\"command\": \"" + exePathJson + "\", \"args\": [\"--mcp-stdio\"]}";
     CtDialogs::info_dialog_with_copy(Glib::ustring{"<b>"} + _("AI agents can now read and change the open document.") + "</b>\n\n" +
                                          _("To connect an agent, do this once:"),
-                                     {{_("<b>Claude Code</b>, in a terminal:"), "claude mcp add cherrytree -- " + CtAgentServer::relay_command()},
-                                      {_("<b>Codex CLI</b>, in a terminal:"), "codex mcp add cherrytree -- " + CtAgentServer::relay_command()},
+                                     {{_("<b>Claude Code</b>, in a terminal:"), CtAgentServer::add_command("claude")},
+                                      {_("<b>Codex CLI</b>, in a terminal:"), CtAgentServer::add_command("codex")},
                                       {_("<b>Gemini CLI</b>, in ~/.gemini/settings.json under \"mcpServers\":"), jsonEntry},
                                       {_("<b>GitHub Copilot</b>, in ~/.copilot/mcp-config.json under \"mcpServers\":"), jsonEntry}},
                                      _("Deletions by an agent ask you first, and every change an agent makes can be undone with Undo."),

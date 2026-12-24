@@ -46,6 +46,7 @@ jobs:
             mingw-w64-ucrt-x86_64-fmt
             mingw-w64-ucrt-x86_64-spdlog
             mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+            mingw-w64-ucrt-x86_64-opencv
             mingw-w64-ucrt-x86_64-texlive-core
             mingw-w64-ucrt-x86_64-gettext
             p7zip
@@ -65,6 +66,37 @@ jobs:
           if [ "${BUILD_NOLATEX}" = "true" ]; then
             scripts/generate_nolatex_iss.sh
           fi
+      - name: Check that the packaged program has all its libraries
+        run: |
+          cd build/*_win64_portable/ucrt64/bin
+          PATH="/c/Windows/System32:/usr/bin" ./cherrytree-docmodel.exe --version
+      - name: Check that the packaged program reads images
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
+          $document = Join-Path $env:TEMP 'images.ctbx'
+          Copy-Item (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName $document
+          $env:PATH = 'C:\Windows\System32;C:\Windows'
+          $process = Start-Process $exe -ArgumentList $document -PassThru
+          Start-Sleep 30
+          if ($process.HasExited) {
+            throw "The program ended with exit code $($process.ExitCode)"
+          }
+          $reading = Test-Path (Join-Path $env:TEMP "ct_ocr_config_$($process.Id).json")
+          Stop-Process $process
+          if (!$reading) {
+            throw 'The program did not start to read the images'
+          }
+      - name: Check that an AI agent can use the packaged program
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
+          $document = (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName
+          # settings left by the check before
+          Remove-Item "$env:LOCALAPPDATA\cherrytree\config.cfg" -ErrorAction SilentlyContinue
+          $env:PATH = 'C:\Windows\System32;C:\Windows;' + (Split-Path (Get-Command python).Source)
+          python scripts\ci_agent_access.py $exe $document
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Ensure Inno Setup
         shell: powershell
         run: |
@@ -139,7 +171,7 @@ jobs:
         run: |
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'build'
           $portableDirs = @(Get-ChildItem $buildDir -Directory -Filter '*_win64_portable*')
-          $version = (Get-Item (Join-Path $buildDir 'cherrytree.exe')).VersionInfo.FileVersion
+          $version = (Get-Item (Join-Path $buildDir 'cherrytree-docmodel.exe')).VersionInfo.FileVersion
           $expectedPortableDirs = @(
             Join-Path $buildDir "cherrytree_${version}_win64_portable"
           )

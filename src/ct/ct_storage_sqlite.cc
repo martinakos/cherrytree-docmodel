@@ -520,6 +520,11 @@ void CtStorageSqlite::_open_db(const fs::path& path)
         _pDb = nullptr;
         throw std::runtime_error(std::string("sqlite3_open: ") + error);
     }
+    // overwrite what is deleted, so that the text of a node that gets protected does not
+    // stay in the file; some sqlite builds have this on by default and others do not
+    if (sqlite3_exec(_pDb, "PRAGMA secure_delete=ON", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        spdlog::warn("CtStorageSqlite: secure_delete not set: {}", sqlite3_errmsg(_pDb));
+    }
 }
 
 void CtStorageSqlite::_close_db()

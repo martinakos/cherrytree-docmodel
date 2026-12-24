@@ -1,0 +1,166 @@
+name: Tests (Windows and macOS)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - document_model
+      - 'ci/**'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep the line endings of the test data
+        shell: bash
+        run: git config --global core.autocrlf false
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Checkout GoogleTest and the OCR libraries
+        shell: bash
+        run: git submodule update --init --depth 1 tests/googletest src/ncnn src/paddleocr_ncnn
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: |
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-gtkmm3
+            mingw-w64-ucrt-x86_64-gtksourceview4
+            mingw-w64-ucrt-x86_64-libxml++-5.0
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-gspell
+            mingw-w64-ucrt-x86_64-curl
+            mingw-w64-ucrt-x86_64-uchardet
+            mingw-w64-ucrt-x86_64-fribidi
+            mingw-w64-ucrt-x86_64-fmt
+            mingw-w64-ucrt-x86_64-spdlog
+            mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+            mingw-w64-ucrt-x86_64-opencv
+            mingw-w64-ucrt-x86_64-gettext
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          {
+            cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release \
+                  -DWITH_LIBXMLPP5=ON -DUSE_NCNN=ON \
+                  -DBUILD_TESTING=ON -DAUTO_RUN_TESTING=OFF \
+                  -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST &&
+            cmake --build build -- -k 0
+          } 2>&1 | tee logs/build.log
+      - name: Tests without windows
+        id: no_x
+        timeout-minutes: 10
+        run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
+      - name: Export tests
+        if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
+        timeout-minutes: 10
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
+      - name: GUI tests
+        if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
+      - name: AI agent access
+        if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
+        timeout-minutes: 5
+        run: python3 scripts/ci_agent_access.py build/cherrytree-docmodel.exe tests/data_*/test_*.ctb
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          python scripts/ci_report_tests.py logs/build.log logs/run_tests_no_x.log \
+                 logs/run_tests_with_x_1.log logs/run_tests_with_x_2.log
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-windows
+          path: logs/
+          retention-days: 14
+
+  macos:
+    # by hand only: GitHub has few of these machines, and cancels a job that gets none in 15 minutes
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Checkout GoogleTest and the OCR libraries
+        run: git submodule update --init --depth 1 tests/googletest src/ncnn src/paddleocr_ncnn
+      - name: Install Dependencies
+        run: |
+          if brew tap | grep -qx "aws/tap"; then
+            brew untap aws/tap
+          fi
+          brew install adwaita-icon-theme \
+                       ninja \
+                       gspell \
+                       gtkmm3 \
+                       gtksourceview4 \
+                       vte3 \
+                       libxml++ \
+                       fmt \
+                       spdlog \
+                       uchardet \
+                       fribidi \
+                       webp-pixbuf-loader \
+                       opencv \
+                       libomp
+          brew link icu4c --force
+          brew unlink gtkmm3 && brew link gtkmm3
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          BREW_PREFIX="$(brew --prefix)"
+          {
+            cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_INSTALL_PREFIX="${BREW_PREFIX}" \
+                  -DCMAKE_FIND_FRAMEWORK=LAST \
+                  -DCMAKE_PREFIX_PATH="${BREW_PREFIX}/opt/libomp" \
+                  -DCMAKE_EXE_LINKER_FLAGS="-L${BREW_PREFIX}/lib" \
+                  -DWITH_LIBXMLPP5=ON -DUSE_NCNN=ON \
+                  -DBUILD_TESTING=ON -DAUTO_RUN_TESTING=OFF \
+                  -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST &&
+            cmake --build build -- -k 0
+          } 2>&1 | tee logs/build.log
+      - name: Allow the debugger, used when a test crashes
+        run: sudo DevToolsSecurity -enable
+      - name: Tests without windows
+        id: no_x
+        timeout-minutes: 10
+        run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
+      - name: Export tests
+        if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
+        timeout-minutes: 10
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
+      - name: GUI tests
+        if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci_report_tests.py logs/build.log logs/run_tests_no_x.log \
+                  logs/run_tests_with_x_1.log logs/run_tests_with_x_2.log
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-macos
+          path: logs/
+          retention-days: 14

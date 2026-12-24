@@ -81,7 +81,7 @@ for package_name in ${DOWNGRADE_PACKAGES_FILENAMES[@]}; do
 done
 echo "build..."
 cd ${IN_CT_FOLDER}
-./build.sh release notest
+./build.sh release notest ncnn
 
 
 CT_VERSION_NUM="$(cat ${IN_CT_CONFIG_H} | grep PACKAGE_VERSION_WINDOWS_STR | awk '{print substr($3, 2, length($3)-2)}')"
@@ -276,6 +276,16 @@ echo "copying cherrytree files..."
 # exe
 strip ${IN_CT_EXE}
 cp -v ${IN_CT_EXE} ${OUT_UCRT64_FOLDER}/bin/
+# libraries for the OCR: only those the exe needs, as the opencv package brings many more
+ldd ${IN_CT_EXE} | awk '$3 ~ "^/ucrt64/bin/" {print $3}' | while read -r element_abs
+do
+  element_out="${OUT_UCRT64_FOLDER}/bin/$(basename "${element_abs}")"
+  if [ ! -f "${element_out}" ]
+  then
+    cp -v "${element_abs}" "${element_out}"
+    strip "${element_out}"
+  fi
+done
 # license
 cp -v ${IN_CT_LICENSE} ${OUT_ROOT_FOLDER}/
 # share data
@@ -283,11 +293,16 @@ mkdir -p ${OUT_CHERRYTREE_SHARE}/data
 cp -rv ${IN_CT_LANGUAGE_SPECS_FOLDER} ${OUT_CHERRYTREE_SHARE}/
 cp -rv ${IN_CT_STYLES_FOLDER} ${OUT_CHERRYTREE_SHARE}/
 for element_rel in script3.js \
-                   styles4.css \
+                   styles5.css \
                    user-style.xml
 do
   cp -v ${IN_CT_DATA_FOLDER}/${element_rel} ${OUT_CHERRYTREE_SHARE}/data/
 done
+# OCR models
+mkdir -p ${OUT_CHERRYTREE_SHARE}/data/ocr_models
+cp -v ${IN_CT_DATA_FOLDER}/ocr_models/*.{bin,param,txt} ${OUT_CHERRYTREE_SHARE}/data/ocr_models/
+# guide of the AI agent tools
+cp -rv ${IN_CT_DATA_FOLDER}/agent ${OUT_CHERRYTREE_SHARE}/data/
 # share icons
 mkdir -p ${OUT_CHERRYTREE_SHARE}/icons
 cp -v ${IN_CT_ICONS_FOLDER}/ct_home.svg ${OUT_CHERRYTREE_SHARE}/icons/

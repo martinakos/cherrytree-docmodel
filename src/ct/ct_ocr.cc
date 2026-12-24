@@ -33,16 +33,53 @@
 #include "ocr_engine.h"
 
 #include <opencv2/core/mat.hpp>
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgcodecs.hpp>
 
-#include <filesystem>
 #include <fstream>
 #include <algorithm>
 #include <thread>
-#include <pthread.h>
-#include <sched.h>
 #include <unistd.h>
 #include <fcntl.h>
+#if defined(_WIN32)
+#include <clocale>
+#include <io.h>
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <sched.h>
+#endif
+
+namespace {
+
+// Hides what the OCR libraries write to the standard error
+class StderrSilencer
+{
+public:
+    StderrSilencer()
+    {
+#if defined(_WIN32)
+        if (_fileno(stderr) < 0) return; // no console: there is nothing to hide
+        const char* const nullDevice{"NUL"};
+#else
+        const char* const nullDevice{"/dev/null"};
+#endif
+        _savedStderr = dup(STDERR_FILENO);
+        const int devNull = open(nullDevice, O_WRONLY);
+        if (devNull >= 0) { dup2(devNull, STDERR_FILENO); close(devNull); }
+    }
+    ~StderrSilencer()
+    {
+        if (_savedStderr >= 0) { dup2(_savedStderr, STDERR_FILENO); close(_savedStderr); }
+    }
+    StderrSilencer(const StderrSilencer&) = delete;
+    StderrSilencer& operator=(const StderrSilencer&) = delete;
+
+private:
+    int _savedStderr{-1};
+};
+
+} // namespace
 
 CtOcrManager::CtOcrManager(const std::string& modelDir)
  : _modelDir{modelDir}
@@ -66,7 +103,7 @@ CtOcrManager::~CtOcrManager()
         delete *optItem;
     }
     if (not _runtimeConfigPath.empty()) {
-        std::filesystem::remove(_runtimeConfigPath);
+        fs::remove(_runtimeConfigPath);
     }
 }
 
@@ -127,13 +164,12 @@ void CtOcrManager::enqueue_all(CtTreeStore& treeStore)
 /*static*/bool CtOcrManager::is_available()
 {
     const std::string modelDir = fs::get_cherrytree_datadir().string() + "/data/ocr_models";
-    namespace stdfs = std::filesystem;
-    bool isDir = stdfs::is_directory(modelDir);
-    bool hasDet = stdfs::exists(modelDir + "/PP_OCRv6_tiny_det.param")
-              and stdfs::exists(modelDir + "/PP_OCRv6_tiny_det.bin");
-    bool hasRec = stdfs::exists(modelDir + "/PP_OCRv6_tiny_rec.param")
-              and stdfs::exists(modelDir + "/PP_OCRv6_tiny_rec.bin");
-    bool hasKeys = stdfs::exists(modelDir + "/ppocr_keys_v6_tiny.txt");
+    bool isDir = fs::is_directory(modelDir);
+    bool hasDet = fs::exists(modelDir + "/PP_OCRv6_tiny_det.param")
+              and fs::exists(modelDir + "/PP_OCRv6_tiny_det.bin");
+    bool hasRec = fs::exists(modelDir + "/PP_OCRv6_tiny_rec.param")
+              and fs::exists(modelDir + "/PP_OCRv6_tiny_rec.bin");
+    bool hasKeys = fs::exists(modelDir + "/ppocr_keys_v6_tiny.txt");
     bool result = isDir and hasDet and hasRec and hasKeys;
     if (not result) {
         spdlog::info("CtOcrManager::is_available: dir={} det={} rec={} keys={} path={}",
@@ -152,8 +188,10 @@ size_t CtOcrManager::total_enqueued() const
     return _totalEnqueued;
 }
 
-void CtOcrManager::_worker_func()
+/*static*/void CtOcrManager::make_current_thread_background()
 {
+#if defined(__linux__)
+    // one core, also for the threads started by this one, which inherit this
     unsigned numCpus = std::thread::hardware_concurrency();
     if (numCpus > 1) {
         cpu_set_t cpuset;
@@ -164,8 +202,32 @@ void CtOcrManager::_worker_func()
     struct sched_param sp = {};
     sp.sched_priority = 0;
     pthread_setschedparam(pthread_self(), SCHED_BATCH, &sp);
+#else
+#if defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__APPLE__)
+    // for long work whose progress is shown; there is no way to choose the core
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+    // other threads would not inherit this and could use all the cores: let OpenCV start none
+    cv::setNumThreads(0);
+#endif
+}
 
+void CtOcrManager::_worker_func()
+{
+    make_current_thread_background();
+
+#if defined(_WIN32)
+    // the OCR libraries open the files with the functions of the C library, which take the
+    // paths, here in UTF-8, in the encoding of the locale: use UTF-8 in this thread only
+    _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
+    setlocale(LC_CTYPE, ".UTF-8");
+    _modelDir = fs::path{_modelDir}.string_unix(); // a backslash is an escape in the configuration
+    _runtimeConfigPath = fs::path{Glib::get_tmp_dir()}.string_unix() + "/ct_ocr_config_" + std::to_string(getpid()) + ".json";
+#else
     _runtimeConfigPath = "/tmp/ct_ocr_config_" + std::to_string(getpid()) + ".json";
+#endif
     {
         std::ofstream f(_runtimeConfigPath);
         f << "{\n"
@@ -200,11 +262,11 @@ void CtOcrManager::_worker_func()
 
     _pOcrEngine = std::make_unique<OCR::OCREngine>();
     {
-        int savedStderr = dup(STDERR_FILENO);
-        int devNull = open("/dev/null", O_WRONLY);
-        if (devNull >= 0) { dup2(devNull, STDERR_FILENO); close(devNull); }
-        bool ok = _pOcrEngine->Initialize(_runtimeConfigPath);
-        if (savedStderr >= 0) { dup2(savedStderr, STDERR_FILENO); close(savedStderr); }
+        bool ok{false};
+        {
+            StderrSilencer stderrSilencer;
+            ok = _pOcrEngine->Initialize(_runtimeConfigPath);
+        }
         if (not ok) {
             spdlog::error("CtOcrManager: failed to initialize OCR engine from {}", _modelDir);
             _pOcrEngine.reset();
@@ -254,11 +316,11 @@ CtOcrManager::OcrData CtOcrManager::_run_ocr(const std::string& pngBlob)
         return {};
     }
 
-    int savedStderr = dup(STDERR_FILENO);
-    int devNull = open("/dev/null", O_WRONLY);
-    if (devNull >= 0) { dup2(devNull, STDERR_FILENO); close(devNull); }
-    std::vector<OCR::OCRResult> results = _pOcrEngine->Run(image);
-    if (savedStderr >= 0) { dup2(savedStderr, STDERR_FILENO); close(savedStderr); }
+    std::vector<OCR::OCRResult> results;
+    {
+        StderrSilencer stderrSilencer;
+        results = _pOcrEngine->Run(image);
+    }
 
     OcrData data;
     std::string boxes = std::to_string(image.cols) + "," + std::to_string(image.rows);

@@ -65,6 +65,9 @@ public:
     void enqueue_all(CtTreeStore& treeStore);
 
     static bool is_available();
+    // Keep the work of the calling thread out of the way of the user interface: it uses one
+    // core at most, and gives way to the threads of the user interface
+    static void make_current_thread_background();
     size_t pending_count() const;
     size_t total_enqueued() const;
 

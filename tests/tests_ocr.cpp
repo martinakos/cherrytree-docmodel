@@ -30,6 +30,7 @@
 #include "gtest/gtest.h"
 #include <glibmm/regex.h>
 #include <sqlite3.h>
+#include <atomic>
 #include <sstream>
 #include <thread>
 
@@ -37,11 +38,19 @@
 #include "ct_ocr.h"
 #include "ocr_engine.h"
 #include <opencv2/core/mat.hpp>
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
 #include <fcntl.h>
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#elif defined(__linux__)
+#include <sched.h>
+#endif
 #endif
 
 // --- OCR text field tests ---
@@ -774,6 +783,14 @@ TEST(OcrSearchIntegrationTest, SearchSnippetContext)
 
 #ifdef HAVE_NCNN
 
+// Not cv::imread(): on Windows it does not find the paths with letters of other languages
+static cv::Mat readImage(const std::string& imagePath)
+{
+    if (not Glib::file_test(imagePath, Glib::FILE_TEST_EXISTS)) return {};
+    const std::string blob = Glib::file_get_contents(imagePath);
+    return cv::imdecode(std::vector<uchar>(blob.begin(), blob.end()), cv::IMREAD_COLOR);
+}
+
 class OcrEngineTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
@@ -807,7 +824,7 @@ protected:
     }
 
     std::string runOcr(const std::string& imagePath) {
-        cv::Mat image = cv::imread(imagePath, cv::IMREAD_COLOR);
+        cv::Mat image = readImage(imagePath);
         if (image.empty()) return {};
         int saved = dup(STDERR_FILENO);
         int devNull = open("/dev/null", O_WRONLY);
@@ -823,7 +840,7 @@ protected:
     }
 
     size_t runOcrLineCount(const std::string& imagePath) {
-        cv::Mat image = cv::imread(imagePath, cv::IMREAD_COLOR);
+        cv::Mat image = readImage(imagePath);
         if (image.empty()) return 0;
         int saved = dup(STDERR_FILENO);
         int devNull = open("/dev/null", O_WRONLY);
@@ -943,7 +960,7 @@ TEST_F(OcrEngineTest, NonExistentFileReturnsEmpty)
 TEST_F(OcrEngineTest, OcrBoxesFormatIsValid)
 {
     if (s_skip) GTEST_SKIP() << "OCR models not available";
-    cv::Mat image = cv::imread("tests/data_данные/ocr_test_invoice.png", cv::IMREAD_COLOR);
+    cv::Mat image = readImage("tests/data_данные/ocr_test_invoice.png");
     ASSERT_FALSE(image.empty());
     int saved = dup(STDERR_FILENO);
     int devNull = open("/dev/null", O_WRONLY);
@@ -990,6 +1007,41 @@ TEST_F(OcrEngineTest, OcrBoxesFormatIsValid)
         boxCount++;
     }
     EXPECT_EQ(static_cast<int>(results.size()), boxCount);
+}
+
+// What keeps the user interface fluid during a scan, see also tests_ocr_gui.cpp
+TEST(OcrThreadTest, WorkGivesWayToTheUserInterface)
+{
+    std::thread worker{[]{
+        CtOcrManager::make_current_thread_background();
+#if defined(_WIN32)
+        EXPECT_EQ(THREAD_PRIORITY_BELOW_NORMAL, GetThreadPriority(GetCurrentThread()));
+#elif defined(__APPLE__)
+        EXPECT_EQ(QOS_CLASS_UTILITY, qos_class_self());
+#elif defined(__linux__)
+        EXPECT_EQ(SCHED_BATCH, sched_getscheduler(0));
+        if (std::thread::hardware_concurrency() > 1) {
+            // also for the threads it starts
+            std::thread{[]{
+                EXPECT_EQ(SCHED_BATCH, sched_getscheduler(0));
+                cpu_set_t cpuset;
+                ASSERT_EQ(0, sched_getaffinity(0, sizeof(cpu_set_t), &cpuset));
+                EXPECT_EQ(1, CPU_COUNT(&cpuset));
+                EXPECT_TRUE(CPU_ISSET(std::thread::hardware_concurrency() - 1, &cpuset));
+            }}.join();
+        }
+#endif
+#if not defined(__linux__)
+        std::atomic<int> otherThreads{0};
+        const auto thisThread = std::this_thread::get_id();
+        cv::parallel_for_(cv::Range{0, 256}, [&](const cv::Range&) {
+            if (std::this_thread::get_id() != thisThread) ++otherThreads;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        });
+        EXPECT_EQ(0, otherThreads) << "the threads of OpenCV would use all the cores";
+#endif
+    }};
+    worker.join();
 }
 
 #endif // HAVE_NCNN

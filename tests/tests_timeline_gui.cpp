@@ -2129,6 +2129,7 @@ struct DrawnBelowTable
     Gtk::TextView* pTextView{nullptr};
     CtDrawingOverlay* pOverlay{nullptr};
     std::vector<int> endY; // screen y of the buffer end, added when it differs from the previous frame
+    std::string frames; // about the frames in endY, to understand a failure
     bool recording{false};
     static gboolean on_draw(GtkWidget*, cairo_t*, gpointer data)
     {
@@ -2139,7 +2140,15 @@ struct DrawnBelowTable
         p->pTextView->get_visible_rect(visible);
         p->pTextView->get_iter_location(p->pTextView->get_buffer()->end(), end);
         const int y = end.get_y() - visible.get_y();
-        if (p->endY.empty() or p->endY.back() != y) p->endY.push_back(y);
+        if (p->endY.empty() or p->endY.back() != y) {
+            p->endY.push_back(y);
+            p->frames += fmt::format("\n{} ms: y {}, view {}x{}, scroll {}, chars {}, widgets", g_get_monotonic_time() / 1000, y,
+                                     visible.get_width(), visible.get_height(), visible.get_y(), p->pTextView->get_buffer()->get_char_count());
+            p->pTextView->foreach([p](Gtk::Widget& widget) {
+                const Gtk::Allocation allocation = widget.get_allocation();
+                p->frames += fmt::format(" {}x{} at {}", allocation.get_width(), allocation.get_height(), allocation.get_y());
+            });
+        }
         return FALSE;
     }
 };
@@ -2190,11 +2199,12 @@ void TestTimelineRebuiltTableApp::on_activate()
     }
     ASSERT_TRUE(hasRichTable);
 
-    // bold the text above the table
+    // underline the text before the table: unlike bold it keeps the width of the text, which
+    // could make the table go to the next line in one of the states only
     auto buffer = pWin->curr_buffer();
     panel->clear();
     buffer->select_range(buffer->begin(), buffer->get_iter_at_offset(4));
-    pActions->apply_tag_bold();
+    pActions->apply_tag_underline();
     drainEvents();
     ASSERT_FALSE(panel->get_all_entries().empty());
 
@@ -2202,14 +2212,24 @@ void TestTimelineRebuiltTableApp::on_activate()
     drawn.pTextView = &pWin->get_text_view().mm();
     drawn.pOverlay = pWin->get_drawing_overlay();
     g_signal_connect_after(GTK_WIDGET(drawn.pTextView->gobj()), "draw", G_CALLBACK(DrawnBelowTable::on_draw), &drawn);
-    drawn.recording = true;
+    // the window widens to fit the table after it is shown, which moves the text when lines
+    // wrap: that is not part of the replay
+    const gint64 settled = g_get_monotonic_time() + G_USEC_PER_SEC / 2;
+    while (g_get_monotonic_time() < settled) {
+        gtk_main_iteration_do(false);
+        g_usleep(1000);
+    }
+    // where the window cannot be this tall, as on a small screen, the replay first scrolls to
+    // the change: the position before it does not count then
+    auto vAdj = pWin->getScrolledwindowText().get_vadjustment();
+    drawn.recording = vAdj->get_upper() <= vAdj->get_page_size();
     auto& tv = panel->getTreeView();
     tv.row_activated(timeline_action_path(panel, 0), *tv.get_column(0));
     bool sawReplay{false};
     const gint64 deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
     while (g_get_monotonic_time() < deadline) {
         gtk_main_iteration_do(false);
-        if (panel->isReplaying()) sawReplay = true;
+        if (panel->isReplaying()) sawReplay = drawn.recording = true;
         else if (sawReplay) break;
         g_usleep(1000);
     }
@@ -2217,7 +2237,7 @@ void TestTimelineRebuiltTableApp::on_activate()
     drawn.recording = false;
     EXPECT_TRUE(sawReplay);
     ASSERT_FALSE(drawn.endY.empty());
-    EXPECT_EQ(drawn.endY.size(), 1u) << "what is below the rich table moved during the replay";
+    EXPECT_EQ(drawn.endY.size(), 1u) << "what is below the rich table moved during the replay" << drawn.frames;
 
     panel->clear();
     while (pBridge->canUndo()) pActions->requested_step_back();
@@ -2977,6 +2997,7 @@ void TestTimelineClickDuringSetupApp::on_activate()
     auto* panel = pWin->get_timeline_panel();
     auto* pOverlay = pWin->get_drawing_overlay();
     pWin->get_ct_config()->timelineEnabled = true;
+    pWin->get_ct_config()->timelineShowVisits = true;
     auto& treeStore = pWin->get_tree_store();
     auto f_select = [&](gint64 nodeId) {
         pWin->get_tree_view().set_cursor_safe(static_cast<Gtk::TreeModel::iterator>(treeStore.get_node_from_node_id(nodeId)));

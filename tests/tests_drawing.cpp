@@ -30,7 +30,7 @@
 #include "ct_types.h"
 #include "gtest/gtest.h"
 #include <glibmm/regex.h>
-#include <pangomm/init.h>
+#include <gtkmm/main.h>
 #include <cmath>
 #include <memory>
 
@@ -3425,7 +3425,7 @@ TEST_F(DrawingCommandTest, ClipboardClear_OnNewCopy_ResetsHasClipboard)
 // start with a line from there
 TEST(DrawingRender, EllipseAfterTextHasNoLineToTheText)
 {
-    Pango::init(); // no application here to do it
+    Gtk::Main::init_gtkmm_internals(); // no application here to do it; Pango::init() is not exported on Windows
     CtDrawingCanvas canvas;
     canvas.width = 300;
     canvas.height = 100;
