@@ -388,7 +388,7 @@ void WidgetPayloadApp::on_activate()
 
     ASSERT_TRUE(CtProtectedAreaSerial::subtree_from_xml(pWin, payloadXml, rootIter));
 
-    EXPECT_EQ(textBefore, rootIter.get_node_text_buffer()->get_text());
+    EXPECT_EQ(textBefore.raw(), rootIter.get_node_text_buffer()->get_text().raw());
     const std::map<CtAnchWidgType, size_t> countsAfter = f_widgetTypeCounts(rootIter);
     EXPECT_EQ(countsBefore, countsAfter) << "widget types or counts changed across the payload";
 

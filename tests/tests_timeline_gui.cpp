@@ -2977,6 +2977,7 @@ void TestTimelineClickDuringSetupApp::on_activate()
     auto* panel = pWin->get_timeline_panel();
     auto* pOverlay = pWin->get_drawing_overlay();
     pWin->get_ct_config()->timelineEnabled = true;
+    pWin->get_ct_config()->timelineShowVisits = true;
     auto& treeStore = pWin->get_tree_store();
     auto f_select = [&](gint64 nodeId) {
         pWin->get_tree_view().set_cursor_safe(static_cast<Gtk::TreeModel::iterator>(treeStore.get_node_from_node_id(nodeId)));

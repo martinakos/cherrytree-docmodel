@@ -7571,7 +7571,7 @@ static void _test_rich_cell_copy_image_no_stranded_tracking(CtMainWin* pWin)
                         Glib::ustring(CtConst::TARGET_CTD_RICH_TEXT)),
               clipTargets.end())
         << "Clipboard must carry " << CtConst::TARGET_CTD_RICH_TEXT
-        << " after copying an image from a rich cell";
+        << " after copying an image from a rich cell; it has: " << str::join(clipTargets, ", ");
     // a picture alone is offered as a picture, as a screenshot is, with no HTML or text
     // for web pages to take instead
     auto f_has_target = [&](const Glib::ustring& target) {
