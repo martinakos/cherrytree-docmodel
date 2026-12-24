@@ -224,20 +224,22 @@ void draw_now(CtMainWin* pWin)
     if (auto rWindow = pWin->get_window()) rWindow->process_updates(true/*update_children*/);
 }
 
-// How long the user waits for each character typed to be on the screen
+// How long the user waits for each character typed to be on the screen. A key is pressed every
+// 16 ms, also while the user interface is busy: the wait counts from there
 void type_for(CtMainWin* pWin, const double ms, Times& times, const std::function<bool()>& f_go_on = []{ return true; })
 {
     auto& textView = pWin->get_text_view().mm();
     const double end = now_ms() + ms;
+    double keyPress = now_ms();
     int typed{0};
     while (now_ms() < end and f_go_on()) {
-        const double start = now_ms();
+        while (now_ms() < keyPress) run_events_once();
         auto rBuffer = textView.get_buffer();
         rBuffer->insert(rBuffer->end(), ++typed % 60 ? "x" : "\n");
         textView.scroll_to(rBuffer->get_insert());
         draw_now(pWin);
-        times.ms.push_back(now_ms() - start);
-        run_events_for(std::max(0.0, 16.0 - times.ms.back()));
+        times.ms.push_back(now_ms() - keyPress);
+        keyPress = std::max(keyPress + 16, now_ms());
     }
 }
 
