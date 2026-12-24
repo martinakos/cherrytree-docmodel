@@ -79,7 +79,12 @@ def main(paths):
             notes += [f"skipped: {test}" for test in skipped]
             annotations += [(f"{name}: {test}", output or ["(no output)"]) for test, output in failed]
         else:
-            errors = [line for line in lines if BUILD_ERROR.search(line)]
+            errors = []
+            for number, line in enumerate(lines):
+                if "CMake Error" in line:
+                    errors += lines[number:number + 8]  # the reason comes after it
+                elif BUILD_ERROR.search(line):
+                    errors.append(line)
             rows.append(f"| {name} | {len(errors)} error lines |")
             if errors:
                 annotations.append((f"{name}: {len(errors)} error lines", errors))
