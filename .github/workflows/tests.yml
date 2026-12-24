@@ -94,6 +94,7 @@ jobs:
 
   macos:
     # by hand only: GitHub has few of these machines, and cancels a job that gets none in 15 minutes
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
     steps:
