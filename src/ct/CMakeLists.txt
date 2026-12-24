@@ -201,6 +201,14 @@ if(USE_NCNN)
     OpenMP::OpenMP_CXX
   )
 
+  # without optimisation, reading an image takes seconds: optimise these libraries in a debug build too
+  foreach(OCR_LIB ncnn paddleocr_ncnn_lib)
+    target_compile_options(${OCR_LIB} PRIVATE $<$<CONFIG:Debug>:-O3>)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(${OCR_LIB} PRIVATE $<$<CONFIG:Debug>:-Wno-maybe-uninitialized>)
+    endif()
+  endforeach()
+
   target_include_directories(cherrytree_shared SYSTEM PRIVATE
     ${CMAKE_SOURCE_DIR}/src/paddleocr_ncnn/src
     ${CMAKE_SOURCE_DIR}/src/paddleocr_ncnn/src/3rdparty
