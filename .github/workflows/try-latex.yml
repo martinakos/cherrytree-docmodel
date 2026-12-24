@@ -1,0 +1,44 @@
+name: TEMPORARY try LaTeX
+on:
+  push:
+    branches: ['ci/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  latex:
+    if: contains(github.event.head_commit.message, 'try LaTeX')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: cherrytree-unsigned
+          run-id: 51605722353
+          github-token: ${{ github.token }}
+          path: installer
+      - name: Install
+        shell: powershell
+        run: |
+          $setup = (Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$env:USERPROFILE\Downloads\CherryTree DocModel`"" -PassThru -Wait
+          "exit code $($p.ExitCode)"
+          python ci_try\try_latex.py "$env:USERPROFILE\Downloads\CherryTree DocModel\ucrt64\bin" "PowerShell"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: mingw-w64-ucrt-x86_64-texlive-core
+      - name: From the MSYS2 shell, which has its own LaTeX without a format
+        shell: msys2 {0}
+        run: |
+          PY="$(cygpath -u "$(cmd //c where python | head -1 | tr -d '\r')")" || true
+          [ -x "$PY" ] || PY=/c/hostedtoolcache/windows/Python/$(ls /c/hostedtoolcache/windows/Python | sort -V | tail -1)/x64/python.exe
+          "$PY" ci_try/try_latex.py "$(cygpath -w "$USERPROFILE/Downloads/CherryTree DocModel/ucrt64/bin")" "installed, from MSYS2"
+          "$PY" ci_try/try_latex.py "$(cygpath -w /ucrt64/bin)" "own build, no format" own
+          mkdir -p /ucrt64/var/lib/texmf/web2c/pdftex
+          (cd /ucrt64/var/lib/texmf/web2c/pdftex && pdftex -ini -jobname=latex -progname=latex *latex.ini > /dev/null)
+          "$PY" ci_try/try_latex.py "$(cygpath -w /ucrt64/bin)" "own build, with format" own
+          "$PY" ci_try/try_latex.py "$(cygpath -w "$USERPROFILE/Downloads/CherryTree DocModel/ucrt64/bin")" "installed, from MSYS2 with format"
