@@ -53,7 +53,18 @@ while IFS= read -r -d '' module; do
   BUNDLER_ARGS+=(-x "${module}")
 done < <(find "${RES}/lib" -name '*.so' -print0)
 dylibbundler -of -cd -b "${BUNDLER_ARGS[@]}" -d "${RES}/lib/" -p "@executable_path/../Resources/lib/" \
-  -s "${BREW}/lib" < /dev/null > "${OUT}/dylibbundler.log" || { tail -30 "${OUT}/dylibbundler.log"; exit 1; }
+  -s "${BREW}/lib" < /dev/null > "${OUT}/dylibbundler.log" 2>&1 || { tail -30 "${OUT}/dylibbundler.log"; exit 1; }
+# every library is now named with its place in the app. The folders to search are not needed, and
+# macOS refuses a library that has the same one twice
+while IFS= read -r -d '' binary; do
+  while folder="$(otool -l "${binary}" | awk '$2 == "LC_RPATH" {found = 1} found && $1 == "path" {print $2; exit}')"
+        [ -n "${folder}" ]; do
+    install_name_tool -delete_rpath "${folder}" "${binary}" 2> /dev/null
+  done
+done < <(find "${APP}/Contents" -type f \( -name '*.dylib' -o -name '*.so' -o -name cherrytree-docmodel \) -print0)
+# a module that is built as a library has its own name too
+install_name_tool -id "@executable_path/../Resources/${PIXBUF}/loaders/libpixbufloader_svg.so" \
+  "${RES}/${PIXBUF}/loaders/libpixbufloader_svg.so" 2> /dev/null
 
 echo "icon..."
 ICONSET="${OUT}/cherrytree.iconset"
