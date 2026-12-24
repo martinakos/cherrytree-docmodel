@@ -160,6 +160,15 @@ CtApp::CtApp(const Glib::ustring application_id_postfix, Gio::ApplicationFlags f
     });
     add_action(focus_node_action);
 
+#if defined(__APPLE__) && GTKMM_MAJOR_VERSION < 4
+    // GTK receives from macOS the documents to open and the request to quit only with this property
+    property_register_session() = true;
+    // "Quit" of the Dock and of the menu of the app: offer to save the changes first
+    add_action("quit", [this]() {
+        close_all_windows(false/*fromKillCallback*/);
+    });
+#endif /* __APPLE__ && GTKMM_MAJOR_VERSION < 4 */
+
     _add_main_option_entries();
     signal_handle_local_options().connect(sigc::mem_fun(*this, &CtApp::_on_handle_local_options), false);
 
@@ -274,6 +283,16 @@ void CtApp::_on_startup()
 void CtApp::on_activate()
 {
     _on_startup();
+
+#if defined(__APPLE__) && GTKMM_MAJOR_VERSION < 4
+    // The document that the user double-clicked arrives as an event just after the start.
+    // Wait shortly for it, so that on_open() shows it in the first window.
+    for (int i = 0; i < 20 and get_windows().empty(); ++i) {
+        if (not g_main_context_iteration(nullptr, FALSE/*may_block*/)) {
+            g_usleep(10000);
+        }
+    }
+#endif /* __APPLE__ && GTKMM_MAJOR_VERSION < 4 */
 
     if (get_windows().size() == 0) {
         // start of main instance

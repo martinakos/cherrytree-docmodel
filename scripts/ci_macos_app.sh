@@ -22,6 +22,7 @@ check() { # MESSAGE COMMAND...
   local message="$1"; shift
   if "$@"; then ok "${message}"; else fail "NOT: ${message}"; fi
 }
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # SECONDS COMMAND...
 bring_homebrew_back() { [ -d "${BREW}.away" ] && sudo mv "${BREW}.away" "${BREW}"; }
 trap bring_homebrew_back EXIT
 
@@ -39,11 +40,13 @@ sudo mv "${BREW}" "${BREW}.away"
 cp tests/data_*/test_*.ctb "${TEST_DIR}/document.ctbx"
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-check "the program starts" "${EXE}" --version
+check "the program starts" limit 60 "${EXE}" --version
 
 # as with a double-click on the document
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "${LSREGISTER}" -f "${APP}"
+mkdir -p "${CONFIG}"
+printf '[editor]\nenable_spell_check=true\nspell_check_lang=en_US\n' > "${CONFIG}/config.cfg"
 open -n --stdout "${LOGS}/app.log" --stderr "${LOGS}/app.log" "${TEST_DIR}/document.ctbx"
 sleep 25
 PID="$(pgrep -f "${EXE}" | head -1)"
@@ -56,19 +59,25 @@ if [ -n "${PID}" ]; then
   check "the spelling module is loaded" grep -q enchant_applespell "${LOGS}/files.log"
   check "the SVG module is loaded" grep -qE 'pixbufloader.svg' "${LOGS}/files.log"
   check "the app reads the images" bash -c "ls /tmp/ct_ocr_config_${PID}.json \"\${TMPDIR}\"/ct_ocr_config_${PID}.json 2> /dev/null | grep -q ."
-  kill "${PID}"; sleep 2
+  # the program writes the document in its settings only when it quits in the normal way
+  limit 20 osascript -e 'tell application "CherryTree DocModel" to quit'
+  sleep 5
+  check "Quit ends the app" bash -c "! kill -0 ${PID} 2> /dev/null"
+  check "Quit saves the settings" grep -q document.ctbx "${CONFIG}/config.cfg"
+  kill "${PID}" 2> /dev/null; sleep 2
 else
   fail "the document does not open in the app"
 fi
 
-"${EXE}" -S "${TEST_DIR}/document.ctbx" -x "${TEST_DIR}/html" -w > "${LOGS}/export_html.log" 2>&1
+mkdir "${TEST_DIR}/html" "${TEST_DIR}/pdf"
+limit 120 "${EXE}" -S "${TEST_DIR}/document.ctbx" -x "${TEST_DIR}/html" -w > "${LOGS}/export_html.log" 2>&1
 check "HTML export works" bash -c "find '${TEST_DIR}/html' -name '*.html' | grep -q ."
 check "HTML export has the styles" bash -c "find '${TEST_DIR}/html' -name 'styles*.css' | grep -q ."
-"${EXE}" -S "${TEST_DIR}/document.ctbx" -p "${TEST_DIR}/pdf" -w > "${LOGS}/export_pdf.log" 2>&1
+limit 120 "${EXE}" -S "${TEST_DIR}/document.ctbx" -p "${TEST_DIR}/pdf" -w > "${LOGS}/export_pdf.log" 2>&1
 check "PDF export works" bash -c "find '${TEST_DIR}/pdf' -name '*.pdf' -size +10k | grep -q ."
 
 rm -f "${CONFIG}/config.cfg"
-check "an AI agent can use the app" "${PYTHON}" scripts/ci_agent_access.py "${EXE}" "${TEST_DIR}/document.ctbx"
+check "an AI agent can use the app" limit 180 "${PYTHON}" scripts/ci_agent_access.py "${EXE}" "${TEST_DIR}/document.ctbx"
 
 PROBLEMS="$(cat "${LOGS}"/*.log | grep -v '^COMMAND' | grep -iE '\[(warning|error|critical)\]|dyld|not found|Gtk-WARNING' | sed 's/^.*\] \[/[/' | sort -u | head -20)"
 [ -z "${PROBLEMS}" ] || echo "::warning title=macOS app messages::$(echo "${PROBLEMS}" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"

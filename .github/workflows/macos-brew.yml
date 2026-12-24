@@ -57,16 +57,17 @@ jobs:
           set -o pipefail
           scripts/macos_make_dmg.sh build 2>&1 | tee logs/make_dmg.log
       - name: Check that the app works without Homebrew
+        timeout-minutes: 12
         run: scripts/ci_macos_app.sh build/CherryTree-DocModel-*.dmg logs
       - name: Upload Artifact
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: cherrytree-macos
           path: build/CherryTree-DocModel-*.dmg
           retention-days: 30
       - name: Upload logs
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: macos-app-logs
