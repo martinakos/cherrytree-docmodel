@@ -3141,8 +3141,10 @@ CtAgentServer::~CtAgentServer()
     }
 #elif defined(_WIN32)
     exePath = CtAgentWin32::exe_path();
+#elif defined(__APPLE__)
+    exePath = fs::get_exe_path().string();
 #endif
-    if (exePath.empty()) exePath = "cherrytree";
+    if (exePath.empty()) exePath = CtConst::APP_BIN_NAME;
     return exePath;
 }
 
