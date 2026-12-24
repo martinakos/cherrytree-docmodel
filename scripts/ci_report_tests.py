@@ -15,7 +15,7 @@ MAX_ANNOTATIONS = 9  # GitHub shows 10 for each step
 # not anchored: a test can leave an unfinished line before these
 RUN = re.compile(r"\[ RUN      \] (\S+)")
 END = re.compile(r"\[ +(OK|FAILED|SKIPPED) +\] ([^\s,]+)")
-BUILD_ERROR = re.compile(r"\berror: |CMake Error|undefined reference|Undefined symbols|\bld: |collect2: ")
+BUILD_ERROR = re.compile(r"\berror: |CMake Error|undefined reference|Undefined symbols|\bld: (?!warning)|collect2: ")
 
 
 def annotate(title, lines):
@@ -33,6 +33,8 @@ def parse_tests(lines):
     for line in lines:
         run = RUN.search(line)
         if run:
+            if current:
+                failed.append((current + " crashed", output[-MAX_LINES:]))
             current, output = run.group(1), []
             continue
         if not current:

@@ -64,24 +64,18 @@ jobs:
       - name: Tests without windows
         id: no_x
         timeout-minutes: 10
-        run: |
-          set -o pipefail
-          build/run_tests_no_x 2>&1 | tee logs/run_tests_no_x.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
       # the next two are not required to pass yet
       - name: Export tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 10
-        run: |
-          set -o pipefail
-          build/run_tests_with_x_1 2>&1 | tee logs/run_tests_with_x_1.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
       - name: GUI tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 30
-        run: |
-          set -o pipefail
-          build/run_tests_with_x_2 2>&1 | tee logs/run_tests_with_x_2.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
       - name: Report
         if: ${{ !cancelled() }}
         run: |
@@ -138,27 +132,23 @@ jobs:
                   -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST &&
             cmake --build build -- -k 0
           } 2>&1 | tee logs/build.log
+      - name: Allow the debugger, used when a test crashes
+        run: sudo DevToolsSecurity -enable
       - name: Tests without windows
         id: no_x
         timeout-minutes: 10
-        run: |
-          set -o pipefail
-          build/run_tests_no_x 2>&1 | tee logs/run_tests_no_x.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
       # the next two are not required to pass yet
       - name: Export tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 10
-        run: |
-          set -o pipefail
-          build/run_tests_with_x_1 2>&1 | tee logs/run_tests_with_x_1.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
       - name: GUI tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 30
-        run: |
-          set -o pipefail
-          build/run_tests_with_x_2 2>&1 | tee logs/run_tests_with_x_2.log
+        run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
       - name: Report
         if: ${{ !cancelled() }}
         run: |
