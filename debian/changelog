@@ -1,3 +1,36 @@
+cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
+
+  * Windows: an installer is part of the release. It installs next to the
+    original CherryTree. OCR and AI agent access work on Windows too
+  * Settings have their own folder, cherrytree-docmodel. The first start
+    copies the settings of the folder shared with the original CherryTree
+  * Protected areas:
+    - the timeline no longer stores text typed in an unlocked area, or the
+      names of its nodes
+    - text deleted from a SQLite document is overwritten in the file on
+      every system
+    - removing the protection or changing the password of an unlocked area
+      accepted any text as the current password
+    - the icon of an area stayed as unlocked after locking it
+  * Text formats in a cell of a plain table or in a CodeBox were applied to
+    the text of the node next to them; now a message says that a Rich Table
+    is needed
+  * Text typed right before formatted text took its format after undo and
+    redo
+  * With the word count on, one undo removed several words
+  * Collapse All Nodes had the same shortcut as Lock Protected Areas and
+    never ran; it is now Ctrl+Shift+Y
+  * An ellipse drawn after a text in a canvas had a line joining it to the
+    text
+  * Fixed a crash when a window is closed soon after a document is opened
+  * When LaTeX rejects a formula, its error message is printed too
+  * Help menu: the online manual, website, source code, bug reports and the
+    check for a newer version are those of DocModel; the About window
+    credits the authors of both programs
+  * Build with libxml++ 5; tests on Ubuntu 26.04, Windows and macOS
+
+ -- Giuseppe Penone <giuspen@gmail.com>  Thu, 24 Dec 2026 21:06:07 +0000
+
 cherrytree-docmodel (1.7.4+docmodel23-1) plucky; urgency=low
 
   * Rebase docmodel branch on upstream v1.7.4, bringing in:
