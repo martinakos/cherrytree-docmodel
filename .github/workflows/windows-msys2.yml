@@ -73,6 +73,23 @@ jobs:
         run: |
           cd build/*_win64_portable/ucrt64/bin
           PATH="/c/Windows/System32:/usr/bin" ./cherrytree-docmodel.exe --version
+      - name: Check that the packaged program reads images
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
+          $document = Join-Path $env:TEMP 'images.ctbx'
+          Copy-Item (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName $document
+          $env:PATH = 'C:\Windows\System32;C:\Windows'
+          $process = Start-Process $exe -ArgumentList $document -PassThru
+          Start-Sleep 30
+          if ($process.HasExited) {
+            throw "The program ended with exit code $($process.ExitCode)"
+          }
+          $reading = Test-Path (Join-Path $env:TEMP "ct_ocr_config_$($process.Id).json")
+          Stop-Process $process
+          if (!$reading) {
+            throw 'The program did not start to read the images'
+          }
       - name: Ensure Inno Setup
         shell: powershell
         run: |
