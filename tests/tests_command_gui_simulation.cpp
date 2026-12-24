@@ -7567,11 +7567,13 @@ static void _test_rich_cell_copy_image_no_stranded_tracking(CtMainWin* pWin)
 
     // The clipboard must carry the rich-text target so the image can be pasted back.
     auto clipTargets = Gtk::Clipboard::get()->wait_for_targets();
+#ifndef _WIN32 // there an image does not work together with other targets, so it is set alone
     EXPECT_NE(std::find(clipTargets.begin(), clipTargets.end(),
                         Glib::ustring(CtConst::TARGET_CTD_RICH_TEXT)),
               clipTargets.end())
         << "Clipboard must carry " << CtConst::TARGET_CTD_RICH_TEXT
         << " after copying an image from a rich cell; it has: " << str::join(clipTargets, ", ");
+#endif
     // a picture alone is offered as a picture, as a screenshot is, with no HTML or text
     // for web pages to take instead
     auto f_has_target = [&](const Glib::ustring& target) {
