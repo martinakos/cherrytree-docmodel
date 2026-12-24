@@ -103,8 +103,6 @@ int main(int argc, char *argv[])
         //g_message("exe_path = %s", pExePath);
         fs::register_exe_path_detect_if_portable(pExePath);
     }
-    // before anything reads the settings
-    (void)fs::copy_configdir_if_missing(fs::get_original_cherrytree_configdir(), fs::get_cherrytree_configdir());
 
 #ifdef HAVE_NLS
     const std::string ct_lang = CtMiscUtil::get_ct_language();
