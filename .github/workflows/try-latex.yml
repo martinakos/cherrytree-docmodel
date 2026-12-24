@@ -24,21 +24,26 @@ jobs:
           $setup = (Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1).FullName
           $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$env:USERPROFILE\Downloads\CherryTree DocModel`"" -PassThru -Wait
           "exit code $($p.ExitCode)"
-          python ci_try\try_latex.py "$env:USERPROFILE\Downloads\CherryTree DocModel\ucrt64\bin" "PowerShell"
+          mkdir docs | Out-Null
+          python ci_try\make_docs.py docs
+          $exe = "$env:USERPROFILE\Downloads\CherryTree DocModel\ucrt64\bin\cherrytree-docmodel.exe"
+          foreach ($doc in 'good', 'bare') {
+            $p = Start-Process $exe -ArgumentList "docs\$doc.ctb", '-x', "docs\ps_$doc", '-w' -PassThru -RedirectStandardOutput "docs\ps_$doc.log" -Wait
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           release: false
-          update: true
-          install: mingw-w64-ucrt-x86_64-texlive-core
-      - name: From the MSYS2 shell, which has its own LaTeX without a format
+          install: util-linux
+      - name: From the MSYS2 shell
         shell: msys2 {0}
         run: |
-          PY="$(cygpath -u "$(cmd //c where python | head -1 | tr -d '\r')")" || true
-          [ -x "$PY" ] || PY=/c/hostedtoolcache/windows/Python/$(ls /c/hostedtoolcache/windows/Python | sort -V | tail -1)/x64/python.exe
-          "$PY" ci_try/try_latex.py "$(cygpath -w "$USERPROFILE/Downloads/CherryTree DocModel/ucrt64/bin")" "installed, from MSYS2"
-          "$PY" ci_try/try_latex.py "$(cygpath -w /ucrt64/bin)" "own build, no format" own
-          mkdir -p /ucrt64/var/lib/texmf/web2c/pdftex
-          (cd /ucrt64/var/lib/texmf/web2c/pdftex && pdftex -ini -jobname=latex -progname=latex *latex.ini > /dev/null)
-          "$PY" ci_try/try_latex.py "$(cygpath -w /ucrt64/bin)" "own build, with format" own
-          "$PY" ci_try/try_latex.py "$(cygpath -w "$USERPROFILE/Downloads/CherryTree DocModel/ucrt64/bin")" "installed, from MSYS2 with format"
+          EXE="$(cygpath -u "$USERPROFILE")/Downloads/CherryTree DocModel/ucrt64/bin/cherrytree-docmodel.exe"
+          for doc in good bare; do
+            timeout 100 "$EXE" docs/$doc.ctb -x docs/pipe_$doc -w 2>&1 | cat > docs/pipe_$doc.log
+            timeout 100 script -qec "'$EXE' docs/$doc.ctb -x docs/pty_$doc -w" docs/pty_$doc.log > /dev/null < /dev/null
+          done
+          for how in ps pipe pty; do for doc in good bare; do
+            text="$how $doc: messages about latex: $(grep -a -c 'GetExitCodeProcess' docs/${how}_$doc.log), images: $(find docs/${how}_$doc -name '*.png' | wc -l)%0A$(grep -a 'GetExitCode\|error\|critical' docs/${how}_$doc.log | head -5 | tr -d '\r' | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            echo "::notice title=$how $doc::$text"
+          done; done
