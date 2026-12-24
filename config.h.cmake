@@ -1,13 +1,13 @@
 
 #pragma once
 
-/* Name of package (used for config dir, XML root, clipboard) */
+/* Name of package (used for XML root, clipboard) */
 #define PACKAGE "cherrytree"
 
-/* Name of package (used for config dir, XML root, clipboard) */
+/* Name of package (used for XML root, clipboard) */
 #define PACKAGE_NAME "cherrytree"
 
-/* Binary/icon/desktop name (used for installed paths and D-Bus) */
+/* Binary/icon/desktop name (used for installed paths, config dir and D-Bus) */
 #define PACKAGE_BIN_NAME "${PROJECT_NAME}"
 
 /* Version of package */

@@ -15,7 +15,7 @@ import threading
 import time
 import traceback
 
-APP_NAME = "cherrytree"
+APP_NAME = "cherrytree-docmodel"
 START_SECONDS = 60
 REPLY_SECONDS = 30
 

@@ -36,6 +36,8 @@ int main(int argc, char** argv)
     g_log_set_default_handler(_glib_log_handler, NULL);
 #endif // _WIN32
     fs::register_exe_path_detect_if_portable(argv[0]);
+    // as the program does: these tests create the folder of the settings if it is not there
+    (void)fs::copy_configdir_if_missing(fs::get_original_cherrytree_configdir(), fs::get_cherrytree_configdir());
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
