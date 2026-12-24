@@ -1,5 +1,8 @@
 name: Windows/MSYS2
 on:
+  push: # TEMPORARY, to try the package
+    branches:
+      - ci/windows-macos
   workflow_dispatch:
     inputs:
       sign_build:
