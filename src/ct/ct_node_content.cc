@@ -22,6 +22,7 @@
  */
 
 #include "ct_node_content.h"
+#include "ct_const.h"
 #include <algorithm>
 #include <stdexcept>
 #include <gtkmm.h>
@@ -37,36 +38,6 @@ namespace str {
     // This avoids fs::path template instantiation issues
     std::string xml_escape(const Glib::ustring& text);
     bool startswith(const std::string& str, const std::string& prefix);
-}
-
-namespace CtConst {
-    // Forward declare TAG_PROPERTIES and tag prefixes
-    extern const std::array<std::string_view, 12> TAG_PROPERTIES;
-    extern const char* TAG_WEIGHT;
-    extern const char* TAG_FOREGROUND;
-    extern const char* TAG_BACKGROUND;
-    extern const char* TAG_STYLE;
-    extern const char* TAG_UNDERLINE;
-    extern const char* TAG_STRIKETHROUGH;
-    extern const char* TAG_SCALE;
-    extern const char* TAG_INVISIBLE;
-    extern const char* TAG_FAMILY;
-    extern const char* TAG_JUSTIFICATION;
-    extern const char* TAG_LINK;
-    extern const char* TAG_INDENT;
-    extern const char* TAG_WEIGHT_PREFIX;
-    extern const char* TAG_FOREGROUND_PREFIX;
-    extern const char* TAG_BACKGROUND_PREFIX;
-    extern const char* TAG_STYLE_PREFIX;
-    extern const char* TAG_UNDERLINE_PREFIX;
-    extern const char* TAG_STRIKETHROUGH_PREFIX;
-    extern const char* TAG_SCALE_PREFIX;
-    extern const char* TAG_INVISIBLE_PREFIX;
-    extern const char* TAG_FAMILY_PREFIX;
-    extern const char* TAG_JUSTIFICATION_PREFIX;
-    extern const char* TAG_LINK_PREFIX;
-    extern const char* TAG_INDENT_PREFIX;
-    extern const char* GTKSPELLCHECK_TAG_NAME;
 }
 
 namespace {
