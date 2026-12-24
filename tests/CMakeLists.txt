@@ -110,6 +110,7 @@ package_add_test(run_tests_with_x_2
   tests_all_command_descriptions.cpp
   tests_timeline_gui.cpp
   tests_agent_server.cpp
+  tests_ocr_gui.cpp
   ../src/ct/icons.gresource.cc
 )
 target_include_directories(run_tests_with_x_2 SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/src/json)

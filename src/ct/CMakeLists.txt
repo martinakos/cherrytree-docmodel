@@ -157,9 +157,18 @@ if(USE_NCNN)
   set(NCNN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(NCNN_INSTALL_SDK OFF CACHE BOOL "" FORCE)
   add_subdirectory(${CMAKE_SOURCE_DIR}/src/ncnn ${CMAKE_BINARY_DIR}/ncnn EXCLUDE_FROM_ALL)
+  if(MINGW)
+    # On 64-bit Windows GCC does not align the stack for the AVX registers (GCC bug 54412):
+    # without the aligned moves the code for the processors with AVX does not crash
+    target_compile_options(ncnn PRIVATE -Wa,-muse-unaligned-vector-move)
+  endif()
 
   # OpenCV and OpenMP — system libraries
   find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+  if(NOT OpenCV_VERSION VERSION_LESS 5)
+    # part of imgproc before
+    find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs geometry)
+  endif()
   find_package(OpenMP REQUIRED)
 
   # PaddleOCR-ncnn-CPP sources as a separate static lib
@@ -180,6 +189,9 @@ if(USE_NCNN)
     ${CMAKE_SOURCE_DIR}/src/ncnn/src
     ${ncnn_BINARY_DIR}/src
   )
+  if(NOT OpenCV_VERSION VERSION_LESS 5)
+    target_compile_options(paddleocr_ncnn_lib PRIVATE -include opencv2/geometry.hpp)
+  endif()
   target_link_libraries(paddleocr_ncnn_lib PRIVATE
     ncnn
     ${OpenCV_LIBS}

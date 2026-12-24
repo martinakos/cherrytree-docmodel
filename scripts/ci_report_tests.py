@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show the build errors and the failed tests found in log files as GitHub annotations.
+"""Show the build errors, the failed tests and the measures found in log files as GitHub annotations.
 
 Usage: ci_report_tests.py LOG...
 Prints a table too, which goes to the summary page of the run when GITHUB_STEP_SUMMARY is set.
@@ -16,14 +16,15 @@ MAX_ANNOTATIONS = 9  # GitHub shows 10 for each step
 RUN = re.compile(r"\[ RUN      \] (\S+)")
 END = re.compile(r"\[ +(OK|FAILED|SKIPPED) +\] ([^\s,]+)")
 BUILD_ERROR = re.compile(r"\berror: |CMake Error|undefined reference|Undefined symbols|\bld: (?!warning)|collect2: ")
+MEASURE = re.compile(r"\[ MEASURE +\] (.*)")
 
 
-def annotate(title, lines):
+def annotate(title, lines, level="error"):
     if len(lines) > MAX_LINES:
         lines = lines[:MAX_LINES] + [f"... {len(lines) - MAX_LINES} more lines in the log"]
     text = "\n".join(lines).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
     title = title.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
-    print(f"::error title={title}::{text}")
+    print(f"::{level} title={title}::{text}")
 
 
 def parse_tests(lines):
@@ -59,6 +60,7 @@ def parse_tests(lines):
 def main(paths):
     rows = []
     annotations = []
+    measures = []
     for path in paths:
         name = os.path.splitext(os.path.basename(path))[0]
         if not os.path.exists(path):
@@ -68,6 +70,7 @@ def main(paths):
             lines = log.read().splitlines()
         if name.startswith("run_tests"):
             passed, skipped, failed = parse_tests(lines)
+            measures += [found.group(1) for found in map(MEASURE.search, lines) if found]
             if passed + skipped + len(failed) == 0:
                 annotations.append((f"{name}: no test started", lines[-MAX_LINES:] or ["(no output)"]))
                 rows.append(f"| {name} | no test started |")
@@ -94,6 +97,7 @@ def main(paths):
 
     table = "\n".join(["| Log | Result |", "|---|---|", *rows])
     print(table)
+    annotate("Results", rows + measures, "notice")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
