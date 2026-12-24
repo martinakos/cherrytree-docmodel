@@ -192,7 +192,7 @@ begin
       UninstallString := RemoveQuotes(UninstallString);
       Exec(UninstallString, '/SILENT', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
       // It ends shortly before its own file is deleted. Wait for that, at most 10 seconds:
-      // the new uninstaller gets the same name and would be deleted instead.
+      // while the file is there, the new uninstaller gets another name (unins001.exe).
       Tries := 0;
       while FileExists(UninstallString) and (Tries < 100) do
       begin
