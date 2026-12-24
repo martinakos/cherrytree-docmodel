@@ -29,15 +29,18 @@ class Agent:
         )
         self.last_id = 0
 
-    def request(self, method, params=None):
+    def send(self, method, params=None):
         self.last_id += 1
         message = {"jsonrpc": "2.0", "id": self.last_id, "method": method, "params": params or {}}
+        self.process.stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
+        self.process.stdin.flush()
+
+    def request(self, method, params=None):
         # no answer: end the relay, so that the read below returns
         timer = threading.Timer(REPLY_SECONDS, self.process.kill)
         timer.start()
         try:
-            self.process.stdin.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
-            self.process.stdin.flush()
+            self.send(method, params)
             line = self.process.stdout.readline()
         except OSError:
             line = b""
@@ -107,6 +110,14 @@ def check_tools(program, agent):
     other = Agent(program)
     assert text in other.tool("read_node", id=node_id)["text"]
     other.close()
+
+    # an agent that is killed in the middle of a reply leaves CherryTree running
+    killed = Agent(program)
+    killed.send("tools/call", {"name": "read_node", "arguments": {"id": big_id}})
+    killed.process.stdout.read(1)
+    killed.process.kill()
+    killed.wait_end()
+    agent.request("ping")
 
     times = []
     for _ in range(200):
