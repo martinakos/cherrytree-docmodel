@@ -4,6 +4,10 @@
 param([Parameter(Mandatory)] [string] $Setup)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+trap {
+  Write-Host "::error title=Installer::line $($_.InvocationInfo.ScriptLineNumber): $_"
+  exit 1
+}
 if (!$env:GITHUB_ACTIONS) { throw 'Only for the GitHub workflows' }
 
 $originalUrl = 'https://github.com/giuspen/cherrytree/releases/download/v1.7.4/cherrytree_1.7.4.0_win64_setup.exe'
@@ -22,6 +26,7 @@ function Assert([bool] $Condition, [string] $Message) {
 
 function Install([string] $Program) {
   $process = Start-Process $Program -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+  $null = $process.Handle # without this the exit code is not kept
   Assert $process.WaitForExit(300000) "$(Split-Path $Program -Leaf) finishes"
   Assert ($process.ExitCode -eq 0) "$(Split-Path $Program -Leaf) ends without an error"
 }
