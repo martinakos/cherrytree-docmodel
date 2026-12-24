@@ -44,6 +44,7 @@
 #else
 #include <sys/resource.h>
 #if defined(__linux__)
+#include <malloc.h>
 #include <sched.h>
 #endif
 #endif
@@ -377,6 +378,19 @@ TEST(OcrScanGui, ModelsInAFolderWithLettersOfOtherLanguages)
         const std::string text = ocrManager.resultQueue.pop_front().ocrText;
         EXPECT_NE(std::string::npos, text.find("12345")) << "got: " << text;
     });
+}
+
+TEST(OcrScanGui, ClosingBeforeTheScanStarts)
+{
+#if defined(__GLIBC__)
+    // overwrite the memory that is freed, so that using a closed window does not work by luck
+    mallopt(M_PERTURB, 165);
+    auto perturbGuard = scope_guard([](void*) { mallopt(M_PERTURB, 0); });
+#endif
+    run_app([](CtMainWin*) {});
+    if (::testing::Test::IsSkipped()) return;
+    // the time when the scan of the closed window would have started
+    run_events_for(3500);
 }
 
 TEST(OcrScanGui, ClosingDuringAScanIsQuick)

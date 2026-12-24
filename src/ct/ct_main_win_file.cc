@@ -363,11 +363,8 @@ bool CtMainWin::file_open(const fs::path& filepath,
 
 #ifdef HAVE_NCNN
     if (_ocrAvailable) {
-        Glib::signal_timeout().connect_once([this](){
-            _init_ocr_manager();
-            if (not _pOcrManager) return;
-            _ocr_enqueue_incremental();
-        }, 3000);
+        // not a lambda: this one is not called when the window was closed meanwhile
+        Glib::signal_timeout().connect_once(sigc::mem_fun(*this, &CtMainWin::_ocr_start_scan), 3000);
     }
 #endif
 
