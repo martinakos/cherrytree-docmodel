@@ -87,6 +87,16 @@ jobs:
           if (!$reading) {
             throw 'The program did not start to read the images'
           }
+      - name: Check that an AI agent can use the packaged program
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
+          $document = (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName
+          # settings left by the check before
+          Remove-Item "$env:LOCALAPPDATA\cherrytree\config.cfg" -ErrorAction SilentlyContinue
+          $env:PATH = 'C:\Windows\System32;C:\Windows;' + (Split-Path (Get-Command python).Source)
+          python scripts\ci_agent_access.py $exe $document
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Ensure Inno Setup
         shell: powershell
         run: |

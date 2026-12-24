@@ -29,6 +29,7 @@ set(CT_SHARED_FILES
   ct_actions_help.cc
   ct_actions_draw.cc
   ct_agent_server.cc
+  ct_agent_win32.cc
   ct_drawing.cc
   ct_timeline_panel.cc
   ct_delta_engine.cc

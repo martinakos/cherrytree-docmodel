@@ -14,7 +14,10 @@
 #include "ct_storage_control.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
-#ifndef _WIN32
+#ifdef _WIN32
+#include "ct_agent_win32.h"
+#include <winsock2.h>
+#else
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -55,6 +58,76 @@ void TestAgentServerApp::on_activate()
 static void drain_events()
 {
     while (gtk_events_pending()) gtk_main_iteration_do(false);
+}
+
+// ─── A client of the socket, in the same thread as the server ─────────────────
+
+static int connect_client(const std::string& path)
+{
+#ifdef _WIN32
+    const int fd = CtAgentWin32::connect_socket(path);
+    u_long nonBlocking{1};
+    if (fd >= 0) (void)ioctlsocket(static_cast<SOCKET>(fd), FIONBIO, &nonBlocking);
+    return fd;
+#else
+    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+    if (0 == connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr))) return fd;
+    close(fd);
+    return -1;
+#endif
+}
+
+static void close_client(const int fd)
+{
+#ifdef _WIN32
+    CtAgentWin32::close_socket(fd);
+#else
+    close(fd);
+#endif
+}
+
+static bool send_client(const int fd, const std::string& data)
+{
+#ifdef _WIN32
+    return CtAgentWin32::write_socket(fd, data.data(), data.size());
+#else
+    return static_cast<ssize_t>(data.size()) == write(fd, data.data(), data.size());
+#endif
+}
+
+// Reads that many lines, for 5 seconds at most
+static std::vector<json> receive_client(const int fd, const size_t numReplies)
+{
+    std::vector<json> replies;
+    std::string data;
+    for (int i = 0; i < 500 and replies.size() < numReplies; ++i) {
+        drain_events();
+        char buf[4096];
+#ifdef _WIN32
+        int n{0};
+        const CtAgentWin32::ReadResult result = CtAgentWin32::read_socket(fd, buf, sizeof(buf), n);
+        if (CtAgentWin32::ReadResult::Closed == result) break;
+        if (CtAgentWin32::ReadResult::NothingNow == result) {
+            g_usleep(10000);
+            continue;
+        }
+#else
+        pollfd pfd{fd, POLLIN, 0};
+        if (poll(&pfd, 1, 10) <= 0) continue;
+        const ssize_t n = read(fd, buf, sizeof(buf));
+        if (n <= 0) break;
+#endif
+        data.append(buf, static_cast<size_t>(n));
+        for (size_t end = data.find('\n'); std::string::npos != end; end = data.find('\n')) {
+            replies.push_back(json::parse(data.substr(0, end)));
+            data.erase(0, end + 1);
+        }
+    }
+    return replies;
 }
 
 // Runs a tool that must succeed and returns its result
@@ -579,6 +652,17 @@ void TestAgentServerApp::_run_tests(CtMainWin* pWin)
         Glib::file_set_contents(keyPath, "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n");
         EXPECT_NE(std::string::npos, call_err(pWin, "insert_object", {{"id", toolsId}, {"kind", "file"}, {"properties", {{"path", keyPath}}}}).find("private key"));
         EXPECT_NE(std::string::npos, call_err(pWin, "insert_object", {{"id", toolsId}, {"kind", "file"}, {"properties", {{"path", "relative/path"}}}}).find("absolute"));
+#ifdef _WIN32
+        // other ways to write the path of a folder that is closed to agents
+        for (const std::string& closedPath : {str::replace(backupFilePath, "\\", "/"),
+                                              Glib::build_filename(filesDir, "..", Glib::path_get_basename(backupDir), "in_backups.png"),
+                                              std::string{Glib::ustring{backupFilePath}.uppercase()}}) {
+            EXPECT_NE(std::string::npos, call_err(pWin, "insert_object", {{"id", toolsId}, {"kind", "image"}, {"properties", {{"path", closedPath}}}}).find("never put")) << closedPath;
+        }
+        for (const std::string networkPath : {"\\\\localhost\\share\\a.png", "//localhost/share/a.png", "\\/localhost/share/a.png"}) {
+            EXPECT_NE(std::string::npos, call_err(pWin, "insert_object", {{"id", toolsId}, {"kind", "image"}, {"properties", {{"path", networkPath}}}}).find("Network paths")) << networkPath;
+        }
+#endif
     }
 
     // --- XML ---
@@ -771,47 +855,90 @@ void TestAgentServerApp::_run_tests(CtMainWin* pWin)
     EXPECT_NE(std::string::npos, call_err(pWin, "read_node", json::object()).find("Missing argument 'id'"));
     EXPECT_NE(std::string::npos, call_err(pWin, "read_node", {{"id", "abc"}}).find("Invalid arguments"));
 
-#ifndef _WIN32 // the server does not listen on Windows
-    // --- a round trip through the socket ---
+    // --- round trips through the socket ---
     {
         std::string error;
         ASSERT_TRUE(server.start(error)) << error;
         const std::string path = CtAgentServer::socket_path("_test_agent");
         EXPECT_TRUE(Glib::file_test(path, Glib::FILE_TEST_EXISTS));
 
-        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        const int fd = connect_client(path);
         ASSERT_GE(fd, 0);
-        sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
-        ASSERT_EQ(0, connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)));
-        const std::string request = R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\n"
-                                    R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_tree","arguments":{"max_depth":0}}})" "\n";
-        ASSERT_EQ(static_cast<ssize_t>(request.size()), write(fd, request.data(), request.size()));
+        ASSERT_TRUE(send_client(fd, R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\n"
+                                    R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_tree","arguments":{"max_depth":0}}})" "\n"));
+        std::vector<json> replies = receive_client(fd, 1);
+        ASSERT_EQ(1u, replies.size());
+        EXPECT_EQ(7, replies[0]["id"]);
+        EXPECT_FALSE(replies[0]["result"]["isError"].get<bool>());
 
-        std::string reply;
-        for (int i = 0; i < 500 and std::string::npos == reply.find('\n'); ++i) {
-            drain_events();
-            pollfd pfd{fd, POLLIN, 0};
-            if (poll(&pfd, 1, 10) > 0) {
-                char buf[4096];
-                const ssize_t n = read(fd, buf, sizeof(buf));
-                if (n <= 0) break;
-                reply.append(buf, static_cast<size_t>(n));
-            }
-        }
-        close(fd);
-        ASSERT_NE(std::string::npos, reply.find('\n')) << reply;
-        const json response = json::parse(reply.substr(0, reply.find('\n')));
-        EXPECT_EQ(7, response["id"]);
-        EXPECT_FALSE(response["result"]["isError"].get<bool>());
+        // a second client at the same time, several messages in one go, and a message in two parts
+        const int fd2 = connect_client(path);
+        ASSERT_GE(fd2, 0);
+        std::string pings;
+        for (int i = 0; i < 50; ++i) pings += R"({"jsonrpc":"2.0","id":)" + std::to_string(i) + R"(,"method":"ping"})" "\n";
+        ASSERT_TRUE(send_client(fd2, pings));
+        replies = receive_client(fd2, 50);
+        ASSERT_EQ(50u, replies.size());
+        for (int i = 0; i < 50; ++i) EXPECT_EQ(i, replies[i]["id"]);
+        ASSERT_TRUE(send_client(fd, R"({"jsonrpc":"2.0","id":8,)"));
+        drain_events();
+        ASSERT_TRUE(send_client(fd, R"("method":"ping"})" "\n"));
+        replies = receive_client(fd, 1);
+        ASSERT_EQ(1u, replies.size());
+        EXPECT_EQ(8, replies[0]["id"]);
+
+        // the first client goes away, the second stays connected
+        close_client(fd);
+        drain_events();
+        ASSERT_TRUE(send_client(fd2, R"({"jsonrpc":"2.0","id":9,"method":"ping"})" "\n"));
+        replies = receive_client(fd2, 1);
+        ASSERT_EQ(1u, replies.size());
+        EXPECT_EQ(9, replies[0]["id"]);
 
         server.stop();
         drain_events();
         EXPECT_FALSE(Glib::file_test(path, Glib::FILE_TEST_EXISTS));
+        EXPECT_LT(connect_client(path), 0);
+        close_client(fd2);
+
+        // it can be allowed again
+        ASSERT_TRUE(server.start(error)) << error;
+        const int fd3 = connect_client(path);
+        EXPECT_GE(fd3, 0);
+        if (fd3 >= 0) close_client(fd3);
+        server.stop();
+        drain_events();
     }
-#endif // !_WIN32
 }
+
+#ifdef _WIN32
+// the socket is in the folder of the user, whose name can have such letters
+TEST(AgentServerGUI, SocketInAFolderWithLettersOfOtherLanguages)
+{
+    gchar* pDir = g_dir_make_tmp("ct_agent_José_данные_XXXXXX", nullptr);
+    ASSERT_TRUE(pDir);
+    const std::string dir{pDir};
+    g_free(pDir);
+    const std::string path = Glib::build_filename(dir, "agent.sock");
+    std::string error;
+    const int listenFd = CtAgentWin32::listen_socket(path, error);
+    EXPECT_GE(listenFd, 0) << error;
+    if (listenFd >= 0) {
+        EXPECT_TRUE(Glib::file_test(path, Glib::FILE_TEST_EXISTS));
+        const int fd = CtAgentWin32::connect_socket(path);
+        EXPECT_GE(fd, 0);
+        const int serverFd = fd >= 0 ? CtAgentWin32::accept_socket(listenFd) : -1;
+        EXPECT_GE(serverFd, 0);
+        if (serverFd >= 0) {
+            EXPECT_TRUE(CtAgentWin32::peer_is_same_user(serverFd));
+            CtAgentWin32::close_socket(serverFd);
+        }
+        if (fd >= 0) CtAgentWin32::close_socket(fd);
+        CtAgentWin32::close_socket(listenFd);
+    }
+    fs::remove_all(dir);
+}
+#endif
 
 TEST(AgentServerGUI, AllTests)
 {

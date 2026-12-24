@@ -22,6 +22,7 @@
  */
 
 #include "ct_agent_server.h"
+#include "ct_agent_win32.h"
 #include "ct_main_win.h"
 #include "ct_actions.h"
 #include "ct_command_bridge.h"
@@ -42,17 +43,17 @@
 #include <libxml++/libxml++.h>
 #include <glib/gstdio.h>
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <functional>
 #include <set>
 
 #ifndef _WIN32
 #include <glib-unix.h>
-#include <cerrno>
 #include <csignal>
 #include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -451,7 +452,14 @@ bool is_path_under(const std::string& path, std::string dir)
 {
     if (dir.empty()) return false;
     while (dir.size() > 1u and G_DIR_SEPARATOR == dir.back()) dir.pop_back();
+#ifdef _WIN32
+    // capital and small letters are the same there
+    const std::string pathLower = Glib::ustring{path}.lowercase();
+    const std::string dirLower = Glib::ustring{dir}.lowercase();
+    return pathLower == dirLower or str::startswith(pathLower, dirLower + G_DIR_SEPARATOR_S);
+#else
     return path == dir or str::startswith(path, dir + G_DIR_SEPARATOR_S);
+#endif
 }
 
 std::string real_path(const std::string& path)
@@ -464,7 +472,7 @@ std::string real_path(const std::string& path)
     }
     return "";
 #else
-    return path;
+    return CtAgentWin32::real_path(path);
 #endif
 }
 
@@ -477,6 +485,12 @@ std::string checked_input_path(CtAgentCtx& ctx, const std::string& pathArg)
     if (std::string::npos != pathArg.find("://")) {
         throw CtAgentError{"URLs are not accepted: download the file yourself and pass its local path"};
     }
+#ifdef _WIN32
+    // opening such a path is enough to contact the other computer and sign in to it
+    if (pathArg.size() > 1u and G_IS_DIR_SEPARATOR(pathArg[0]) and G_IS_DIR_SEPARATOR(pathArg[1])) {
+        throw CtAgentError{"Network paths are not accepted: copy the file yourself and pass its local path"};
+    }
+#endif
     std::string path = pathArg;
     if (str::startswith(path, "~/")) path = Glib::build_filename(g_get_home_dir(), path.substr(2));
     if (not Glib::path_is_absolute(path)) {
@@ -3046,7 +3060,36 @@ bool peer_is_same_user(const int fd)
     return 0 == getpeereid(fd, &uid, &gid) and uid == getuid();
 #endif
 }
-#endif // !_WIN32
+
+int accept_socket(const int listenFd)
+{
+    const int fd = accept(listenFd, nullptr, nullptr);
+    if (fd >= 0) (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+    return fd;
+}
+
+void close_socket(const int fd)
+{
+    close(fd);
+}
+
+guint watch_socket(const int fd, GUnixFDSourceFunc callback, gpointer user_data)
+{
+    return g_unix_fd_add(fd, static_cast<GIOCondition>(G_IO_IN | G_IO_HUP | G_IO_ERR), callback, user_data);
+}
+
+bool write_socket(const int fd, const char* pData, const size_t size)
+{
+    return write_all(fd, pData, size, true/*isSocket*/);
+}
+#else // _WIN32
+using CtAgentWin32::connect_socket;
+using CtAgentWin32::accept_socket;
+using CtAgentWin32::close_socket;
+using CtAgentWin32::peer_is_same_user;
+using CtAgentWin32::watch_socket;
+using CtAgentWin32::write_socket;
+#endif // _WIN32
 
 } // namespace
 
@@ -3078,8 +3121,13 @@ CtAgentServer::~CtAgentServer()
 
 /*static*/std::string CtAgentServer::socket_path(const std::string& appIdPostfix)
 {
+#ifdef _WIN32
+    // a short name, as the whole path can have 107 bytes and starts with the folder of the user
+    return Glib::build_filename(g_get_user_data_dir(), "cherrytree_docmodel", "agent" + appIdPostfix + ".sock");
+#else
     return Glib::build_filename(g_get_user_runtime_dir(), "cherrytree_docmodel",
                                 std::string{APP_ID_BASE} + appIdPostfix + ".sock");
+#endif
 }
 
 /*static*/std::string CtAgentServer::relay_exe_path()
@@ -3090,6 +3138,8 @@ CtAgentServer::~CtAgentServer()
         exePath = pPath;
         g_free(pPath);
     }
+#elif defined(_WIN32)
+    exePath = CtAgentWin32::exe_path();
 #endif
     if (exePath.empty()) exePath = "cherrytree";
     return exePath;
@@ -3097,15 +3147,25 @@ CtAgentServer::~CtAgentServer()
 
 /*static*/std::string CtAgentServer::relay_command()
 {
+#ifdef _WIN32
+    return "\"" + relay_exe_path() + "\" --mcp-stdio";
+#else
     return Glib::shell_quote(relay_exe_path()) + " --mcp-stdio";
+#endif
+}
+
+/*static*/std::string CtAgentServer::add_command(const std::string& agentProgram)
+{
+#ifdef _WIN32
+    // PowerShell takes away a -- without quotes when the agent was installed as a script
+    return agentProgram + " mcp add cherrytree \"--\" " + relay_command();
+#else
+    return agentProgram + " mcp add cherrytree -- " + relay_command();
+#endif
 }
 
 bool CtAgentServer::start(std::string& rError)
 {
-#ifdef _WIN32
-    rError = "AI agent access is not supported on Windows yet";
-    return false;
-#else
     if (is_running()) return true;
 
     std::string appIdPostfix;
@@ -3116,11 +3176,13 @@ bool CtAgentServer::start(std::string& rError)
         }
     }
     const std::string path = socket_path(appIdPostfix);
+#ifndef _WIN32
     sockaddr_un addr{};
     if (path.size() >= sizeof(addr.sun_path)) {
         rError = "The socket path is too long: " + path;
         return false;
     }
+#endif
     const std::string dirPath = Glib::path_get_dirname(path);
     if (g_mkdir_with_parents(dirPath.c_str(), 0700) != 0) {
         rError = "Cannot create the directory " + dirPath + ": " + std::strerror(errno);
@@ -3128,10 +3190,14 @@ bool CtAgentServer::start(std::string& rError)
     }
     const int probeFd = connect_socket(path);
     if (probeFd >= 0) {
-        close(probeFd);
+        close_socket(probeFd);
         rError = "Another CherryTree instance already allows AI agent access";
         return false;
     }
+#ifdef _WIN32
+    const int fd = CtAgentWin32::listen_socket(path, rError);
+    if (fd < 0) return false;
+#else
     (void)g_unlink(path.c_str()); // left behind by a crash
 
     const int fd = new_socket();
@@ -3150,22 +3216,21 @@ bool CtAgentServer::start(std::string& rError)
         (void)g_unlink(path.c_str());
         return false;
     }
+#endif
     _listenFd = fd;
     _socketPath = path;
-    _listenSourceId = g_unix_fd_add(fd, G_IO_IN, &CtAgentServer::_on_listen_ready, this);
+    _listenSourceId = watch_socket(fd, &CtAgentServer::_on_listen_ready, this);
     spdlog::info("CtAgentServer: listening on {}", path);
     return true;
-#endif
 }
 
 void CtAgentServer::stop()
 {
     // what was allowed or counted for the agents of this access does not carry over
     reset_session();
-#ifndef _WIN32
     for (auto& fdClient : _clients) {
         if (fdClient.second.sourceId) g_source_remove(fdClient.second.sourceId);
-        close(fdClient.first);
+        close_socket(fdClient.first);
     }
     _clients.clear();
     if (_listenSourceId) {
@@ -3173,31 +3238,27 @@ void CtAgentServer::stop()
         _listenSourceId = 0;
     }
     if (_listenFd >= 0) {
-        close(_listenFd);
+        close_socket(_listenFd);
         _listenFd = -1;
         (void)g_unlink(_socketPath.c_str());
         spdlog::info("CtAgentServer: stopped");
     }
-#endif
 }
 
-#ifndef _WIN32
 /*static*/gboolean CtAgentServer::_on_listen_ready(gint fd, GIOCondition /*condition*/, gpointer user_data)
 {
     auto pSelf = static_cast<CtAgentServer*>(user_data);
-    const int clientFd = accept(fd, nullptr, nullptr);
+    const int clientFd = accept_socket(fd);
     if (clientFd < 0) return G_SOURCE_CONTINUE;
-    (void)fcntl(clientFd, F_SETFD, FD_CLOEXEC);
     // the socket file is private to the user already; this also covers a changed file mode
     if (not peer_is_same_user(clientFd)) {
         spdlog::warn("CtAgentServer: refused a connection from another user");
-        close(clientFd);
+        close_socket(clientFd);
         return G_SOURCE_CONTINUE;
     }
     Client& client = pSelf->_clients[clientFd];
     client.fd = clientFd;
-    client.sourceId = g_unix_fd_add(clientFd, static_cast<GIOCondition>(G_IO_IN | G_IO_HUP | G_IO_ERR),
-                                    &CtAgentServer::_on_client_ready, pSelf);
+    client.sourceId = watch_socket(clientFd, &CtAgentServer::_on_client_ready, pSelf);
     spdlog::debug("CtAgentServer: client connected");
     return G_SOURCE_CONTINUE;
 }
@@ -3208,7 +3269,7 @@ void CtAgentServer::stop()
     auto it = pSelf->_clients.find(fd);
     if (it == pSelf->_clients.end()) return G_SOURCE_REMOVE;
     if (pSelf->_read_client(it->second)) return G_SOURCE_CONTINUE;
-    close(fd);
+    close_socket(fd);
     pSelf->_clients.erase(fd);
     spdlog::debug("CtAgentServer: client disconnected");
     return G_SOURCE_REMOVE;
@@ -3217,10 +3278,25 @@ void CtAgentServer::stop()
 bool CtAgentServer::_read_client(Client& client)
 {
     char buf[65536];
+#ifdef _WIN32
+    while (true) {
+        int n{0};
+        const CtAgentWin32::ReadResult result = CtAgentWin32::read_socket(client.fd, buf, sizeof(buf), n);
+        if (CtAgentWin32::ReadResult::NothingNow == result) return true;
+        if (CtAgentWin32::ReadResult::Closed == result) return false;
+        if (not _handle_input(client, buf, static_cast<size_t>(n))) return false;
+    }
+#else
     const ssize_t n = read(client.fd, buf, sizeof(buf));
     if (n < 0 and (EINTR == errno or EAGAIN == errno)) return true;
     if (n <= 0) return false;
-    client.inBuf.append(buf, static_cast<size_t>(n));
+    return _handle_input(client, buf, static_cast<size_t>(n));
+#endif
+}
+
+bool CtAgentServer::_handle_input(Client& client, const char* pData, const size_t size)
+{
+    client.inBuf.append(pData, size);
     if (client.inBuf.size() > 64u*1024u*1024u) return false; // no MCP message is that big
     for (size_t newlinePos = client.inBuf.find('\n'); std::string::npos != newlinePos; newlinePos = client.inBuf.find('\n')) {
         std::string message = client.inBuf.substr(0, newlinePos);
@@ -3230,15 +3306,10 @@ bool CtAgentServer::_read_client(Client& client)
         std::string reply = handle_message(message);
         if (reply.empty()) continue;
         reply += '\n';
-        if (not write_all(client.fd, reply.data(), reply.size(), true/*isSocket*/)) return false;
+        if (not write_socket(client.fd, reply.data(), reply.size())) return false;
     }
     return true;
 }
-#else
-/*static*/gboolean CtAgentServer::_on_listen_ready(gint, GIOCondition, gpointer) { return G_SOURCE_REMOVE; }
-/*static*/gboolean CtAgentServer::_on_client_ready(gint, GIOCondition, gpointer) { return G_SOURCE_REMOVE; }
-bool CtAgentServer::_read_client(Client&) { return false; }
-#endif // _WIN32
 
 std::string CtAgentServer::handle_message(const std::string& message)
 {
@@ -3336,12 +3407,6 @@ std::string CtAgentServer::handle_message(const std::string& message)
 
 /*static*/int CtAgentServer::run_stdio_relay(int argc, char* argv[])
 {
-#ifdef _WIN32
-    (void)argc;
-    (void)argv;
-    fputs("cherrytree --mcp-stdio is not supported on Windows yet\n", stderr);
-    return 1;
-#else
     std::string appIdPostfix;
     for (int i = 2; i < argc; ++i) {
         if (0 == strcmp("-S", argv[i]) or 0 == strcmp("--secondary_session", argv[i])) {
@@ -3355,6 +3420,9 @@ std::string CtAgentServer::handle_message(const std::string& message)
                         "Tools > Allow/Deny AI Agent Access.\n", path.c_str());
         return 1;
     }
+#ifdef _WIN32
+    return CtAgentWin32::relay_stdio(sockFd);
+#else
     (void)signal(SIGPIPE, SIG_IGN);
 
     pollfd fds[2]{{STDIN_FILENO, POLLIN, 0}, {sockFd, POLLIN, 0}};

@@ -301,6 +301,8 @@ done
 # OCR models
 mkdir -p ${OUT_CHERRYTREE_SHARE}/data/ocr_models
 cp -v ${IN_CT_DATA_FOLDER}/ocr_models/*.{bin,param,txt} ${OUT_CHERRYTREE_SHARE}/data/ocr_models/
+# guide of the AI agent tools
+cp -rv ${IN_CT_DATA_FOLDER}/agent ${OUT_CHERRYTREE_SHARE}/data/
 # share icons
 mkdir -p ${OUT_CHERRYTREE_SHARE}/icons
 cp -v ${IN_CT_ICONS_FOLDER}/ct_home.svg ${OUT_CHERRYTREE_SHARE}/icons/

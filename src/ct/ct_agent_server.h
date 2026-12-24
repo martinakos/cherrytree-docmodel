@@ -53,6 +53,8 @@ public:
     // The command an MCP client runs to reach the main session, and its program alone
     static std::string relay_command();
     static std::string relay_exe_path();
+    // The command that registers the server in an agent, e.g. "claude"
+    static std::string add_command(const std::string& agentProgram);
 
     // Handles one JSON-RPC message, returns the reply (empty for a notification)
     std::string handle_message(const std::string& message);
@@ -90,6 +92,7 @@ private:
     static gboolean _on_client_ready(gint fd, GIOCondition condition, gpointer user_data);
     // false when the client went away and must be dropped
     bool _read_client(Client& client);
+    bool _handle_input(Client& client, const char* pData, size_t size);
 
     int                   _listenFd{-1};
     guint                 _listenSourceId{0};

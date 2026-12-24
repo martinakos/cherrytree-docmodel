@@ -5,7 +5,7 @@ nav_order: 9
 
 # AI agents
 
-An AI agent, such as Claude Code, can read and edit the document that is open in CherryTree DocModel while you watch. This is off until you turn it on. It does not work on Windows.
+An AI agent, such as Claude Code, can read and edit the document that is open in CherryTree DocModel while you watch. This is off until you turn it on. On Windows it needs Windows 10 version 1803 or later.
 
 You can ask an agent to:
 
