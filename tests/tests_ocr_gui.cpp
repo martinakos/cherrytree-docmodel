@@ -83,22 +83,22 @@ double process_cpu_ms()
 #endif
 }
 
+#ifndef __APPLE__ // it has no way to do this
 // Leave the user interface and the reading of the images on one processor core, the worst
-// case for the user interface: false where the system has no way to do it
+// case for the user interface
 bool share_one_core()
 {
 #if defined(_WIN32)
     return SetProcessAffinityMask(GetCurrentProcess(), 1);
-#elif defined(__linux__)
+#else
     // the core that the reading of the images uses
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
     CPU_SET(std::thread::hardware_concurrency() - 1, &cpuset);
     return 0 == sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
-#else
-    return false;
 #endif
 }
+#endif
 
 struct Times
 {
@@ -394,7 +394,7 @@ TEST(OcrScanGui, ClosingDuringAScanIsQuick)
     EXPECT_LT(closeMs, 3000);
 }
 
-#ifndef __APPLE__ // it has no way to keep a program on one core
+#ifndef __APPLE__
 TEST(OcrScanGui, TypingComesFirstOnASharedCore)
 {
     // in a process of its own: the limit to one core stays until its end
