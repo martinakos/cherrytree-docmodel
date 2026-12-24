@@ -38,6 +38,7 @@ jobs:
       - name: From the MSYS2 shell
         shell: msys2 {0}
         run: |
+          set +e +o pipefail
           EXE="$(cygpath -u "$USERPROFILE")/Downloads/CherryTree DocModel/ucrt64/bin/cherrytree-docmodel.exe"
           for doc in good bare; do
             timeout 100 "$EXE" docs/$doc.ctb -x docs/pipe_$doc -w 2>&1 | cat > docs/pipe_$doc.log
