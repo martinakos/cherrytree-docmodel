@@ -409,9 +409,8 @@ TEST(OcrScanGui, TypingComesFirstOnASharedCore)
             ASSERT_GT(during.ms.size(), 50u);
             expect_as_fluid("typing", without, during);
         });
-        std::cerr << (::testing::Test::HasFailure() ? "not fluid" : "fluid") << std::endl;
-        std::exit(0);
-    }, ::testing::ExitedWithCode(0), "\nfluid|^fluid");
+        std::exit(::testing::Test::HasFailure() ? 1 : 0);
+    }, ::testing::ExitedWithCode(0), "");
 }
 #endif
 

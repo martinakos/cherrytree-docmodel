@@ -30,6 +30,7 @@
 #include "gtest/gtest.h"
 #include <glibmm/regex.h>
 #include <sqlite3.h>
+#include <atomic>
 #include <sstream>
 #include <thread>
 
@@ -1031,7 +1032,13 @@ TEST(OcrThreadTest, WorkGivesWayToTheUserInterface)
         }
 #endif
 #if not defined(__linux__)
-        EXPECT_EQ(1, cv::getNumThreads()) << "the threads of OpenCV would use all the cores";
+        std::atomic<int> otherThreads{0};
+        const auto thisThread = std::this_thread::get_id();
+        cv::parallel_for_(cv::Range{0, 256}, [&](const cv::Range&) {
+            if (std::this_thread::get_id() != thisThread) ++otherThreads;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        });
+        EXPECT_EQ(0, otherThreads) << "the threads of OpenCV would use all the cores";
 #endif
     }};
     worker.join();

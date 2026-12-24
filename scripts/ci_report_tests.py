@@ -28,8 +28,8 @@ def annotate(title, lines, level="error"):
 
 
 def parse_tests(lines):
-    """Return the passed and skipped test counts, and the output of each failed or unfinished test."""
-    passed, skipped, failed = 0, 0, []
+    """Return the passed test count, the skipped tests, and the output of each failed or unfinished test."""
+    passed, skipped, failed = 0, [], []
     current, output = None, []
     for line in lines:
         run = RUN.search(line)
@@ -45,7 +45,7 @@ def parse_tests(lines):
             if end.group(1) == "FAILED":
                 failed.append((current, output))
             elif end.group(1) == "SKIPPED":
-                skipped += 1
+                skipped.append(current)
             else:
                 passed += 1
             current = None
@@ -60,7 +60,7 @@ def parse_tests(lines):
 def main(paths):
     rows = []
     annotations = []
-    measures = []
+    notes = []
     for path in paths:
         name = os.path.splitext(os.path.basename(path))[0]
         if not os.path.exists(path):
@@ -70,12 +70,13 @@ def main(paths):
             lines = log.read().splitlines()
         if name.startswith("run_tests"):
             passed, skipped, failed = parse_tests(lines)
-            measures += [found.group(1) for found in map(MEASURE.search, lines) if found]
-            if passed + skipped + len(failed) == 0:
+            notes += [found.group(1) for found in map(MEASURE.search, lines) if found]
+            if not passed and not skipped and not failed:
                 annotations.append((f"{name}: no test started", lines[-MAX_LINES:] or ["(no output)"]))
                 rows.append(f"| {name} | no test started |")
                 continue
-            rows.append(f"| {name} | {passed} passed, {skipped} skipped, {len(failed)} failed |")
+            rows.append(f"| {name} | {passed} passed, {len(skipped)} skipped, {len(failed)} failed |")
+            notes += [f"skipped: {test}" for test in skipped]
             annotations += [(f"{name}: {test}", output or ["(no output)"]) for test, output in failed]
         else:
             errors = [line for line in lines if BUILD_ERROR.search(line)]
@@ -97,7 +98,7 @@ def main(paths):
 
     table = "\n".join(["| Log | Result |", "|---|---|", *rows])
     print(table)
-    annotate("Results", rows + measures, "notice")
+    annotate("Results", rows + notes, "notice")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
