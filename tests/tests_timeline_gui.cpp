@@ -2202,6 +2202,13 @@ void TestTimelineRebuiltTableApp::on_activate()
     drawn.pTextView = &pWin->get_text_view().mm();
     drawn.pOverlay = pWin->get_drawing_overlay();
     g_signal_connect_after(GTK_WIDGET(drawn.pTextView->gobj()), "draw", G_CALLBACK(DrawnBelowTable::on_draw), &drawn);
+    // the window widens to fit the table after it is shown, which moves the text when lines
+    // wrap: that is not part of the replay
+    const gint64 settled = g_get_monotonic_time() + G_USEC_PER_SEC / 2;
+    while (g_get_monotonic_time() < settled) {
+        gtk_main_iteration_do(false);
+        g_usleep(1000);
+    }
     drawn.recording = true;
     auto& tv = panel->getTreeView();
     tv.row_activated(timeline_action_path(panel, 0), *tv.get_column(0));
