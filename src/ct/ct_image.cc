@@ -723,14 +723,20 @@ void CtImageLatex::update_tooltip()
 #endif // !_FLATPAK_BUILD
 #endif // !_WIN32
 
+#ifdef _WIN32
+// The full path when the program has its own copy: a relative one starts from the folder CherryTree was started in
+static const char* get_win_bin_cmd(const char* exeName)
+{
+    const std::string binPath = CONSOLE_BIN_PREFIX[0] ? (fs::path{CONSOLE_BIN_PREFIX} / exeName).string() : exeName;
+    return g_strdup_printf("\"%s\"", binPath.c_str());
+}
+#endif /* _WIN32 */
+
 static const char* get_latex_bin_cmd()
 {
     auto _get_latex_bin_cmd = []()->const char*{
 #if defined(_WIN32)
-        const std::string latexBin = CONSOLE_BIN_PREFIX[0]
-                                   ? (fs::path{CONSOLE_BIN_PREFIX} / "latex.exe").string()
-                                   : "latex.exe";
-        return g_strdup_printf("\"%s\"", latexBin.c_str());
+        return get_win_bin_cmd("latex.exe");
 #else /* !_WIN32 */
         return g_strdup_printf("%slatex", CONSOLE_BIN_PREFIX);
 #endif /* !_WIN32 */
@@ -743,7 +749,7 @@ static const char* get_dvipng_bin_cmd()
 {
     auto _get_dvipng_bin_cmd = []()->const char*{
 #if defined(_WIN32)
-        return CONSOLE_BIN_PREFIX[0] ? g_strdup(".\\dvipng.exe") : g_strdup("dvipng.exe");
+        return get_win_bin_cmd("dvipng.exe");
 #else /* !_WIN32 */
         return g_strdup_printf("%sdvipng", CONSOLE_BIN_PREFIX);
 #endif /* !_WIN32 */
@@ -791,6 +797,22 @@ static const char* get_dvipng_bin_cmd()
         return false;
     }
     return true;
+}
+
+/*static*/std::string CtImageLatex::getErrorFromLog(const std::string& latexLog)
+{
+    std::string error;
+    std::istringstream stream{latexLog};
+    for (std::string line; std::getline(stream, line);) {
+        line = str::trim(line);
+        if (error.empty()) {
+            if (str::startswith(line, "! ")) error = line.substr(2);
+        }
+        else if (str::startswith(line, "l.")) {
+            return error + " (" + line + ")"; // the line of the source
+        }
+    }
+    return error;
 }
 
 /*static*/Glib::RefPtr<Gdk::Pixbuf> CtImageLatex::_get_latex_image(CtMainWin* pCtMainWin, const Glib::ustring& latexText, const size_t uniqueId, const int zoom)
@@ -891,6 +913,11 @@ static const char* get_dvipng_bin_cmd()
     const fs::path tmp_filepath_dvi = tmp_filepath_noext + "dvi";
     if (not success or not fs::is_regular_file(tmp_filepath_dvi)) {
         if (success) spdlog::debug("!! cmd '{}' ok but missing {}", cmd, tmp_filepath_dvi.c_str());
+        g_autofree gchar* pLatexLog{nullptr};
+        if (g_file_get_contents((tmp_filepath_noext + "log").c_str(), &pLatexLog, nullptr, nullptr)) {
+            const std::string error = getErrorFromLog(pLatexLog);
+            if (not error.empty()) spdlog::error("!! LaTeX: {}", error);
+        }
         // fallback
         #if GTKMM_MAJOR_VERSION < 4
         return pCtMainWin->get_icon_theme()->load_icon("ct_bug", 48);
@@ -900,11 +927,18 @@ static const char* get_dvipng_bin_cmd()
     }
     const fs::path tmp_filepath_png = tmp_filepath_noext + "png";
     const int latexSizeDpi = zoom * pCtMainWin->get_ct_config()->latexSizeDpi;
+#ifdef _WIN32
+    const std::string quoted_dvi = "\"" + tmp_filepath_dvi.string() + "\"";
+    const std::string quoted_png = "\"" + tmp_filepath_png.string() + "\"";
+#else /* !_WIN32 */
+    const std::string quoted_dvi = Glib::shell_quote(tmp_filepath_dvi.string());
+    const std::string quoted_png = Glib::shell_quote(tmp_filepath_png.string());
+#endif /* !_WIN32 */
     cmd = fmt::sprintf("%s -q -T tight -D %d %s -o %s"
 #ifndef _WIN32
                        CONSOLE_SILENCE_OUTPUT
 #endif /* !_WIN32 */
-                       , get_dvipng_bin_cmd(), latexSizeDpi, tmp_filepath_dvi.c_str(), tmp_filepath_png.c_str());
+                       , get_dvipng_bin_cmd(), latexSizeDpi, quoted_dvi, quoted_png);
     success = CtMiscUtil::system_cmd(cmd.c_str(), CONSOLE_BIN_PREFIX);
     if (not success or not fs::is_regular_file(tmp_filepath_png)) {
         if (success) spdlog::debug("!! cmd '{}' ok but missing {}", cmd, tmp_filepath_png.c_str());
