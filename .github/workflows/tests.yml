@@ -65,15 +65,12 @@ jobs:
         id: no_x
         timeout-minutes: 10
         run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
-      # the next two are not required to pass yet
       - name: Export tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
-        continue-on-error: true
         timeout-minutes: 10
         run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
       - name: GUI tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
-        continue-on-error: true
         timeout-minutes: 30
         run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
       - name: Report
@@ -142,15 +139,12 @@ jobs:
         id: no_x
         timeout-minutes: 10
         run: python3 scripts/ci_run_tests.py build/run_tests_no_x logs/run_tests_no_x.log
-      # the next two are not required to pass yet
       - name: Export tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
-        continue-on-error: true
         timeout-minutes: 10
         run: python3 scripts/ci_run_tests.py build/run_tests_with_x_1 logs/run_tests_with_x_1.log
       - name: GUI tests
         if: ${{ !cancelled() && steps.no_x.outcome != 'skipped' }}
-        continue-on-error: true
         timeout-minutes: 30
         run: python3 scripts/ci_run_tests.py build/run_tests_with_x_2 logs/run_tests_with_x_2.log
       - name: Report
