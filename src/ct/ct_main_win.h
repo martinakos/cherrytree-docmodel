@@ -454,6 +454,7 @@ private:
     size_t _ocrNodeIdx{0};
     int _ocrImgSkip{0};
     void _init_ocr_manager();
+    void _ocr_start_scan();
     void _ocr_enqueue_incremental();
     void _ocr_enqueue_next_node();
     void _on_ocr_result_ready();

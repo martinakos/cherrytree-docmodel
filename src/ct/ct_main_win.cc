@@ -2134,6 +2134,12 @@ void CtMainWin::_init_ocr_manager()
     _pOcrManager->dispatcherOcrResult.connect(sigc::mem_fun(*this, &CtMainWin::_on_ocr_result_ready));
 }
 
+void CtMainWin::_ocr_start_scan()
+{
+    _init_ocr_manager();
+    if (_pOcrManager) _ocr_enqueue_incremental();
+}
+
 // The walk goes one node per step. Each step is a short timeout, not an idle: an idle
 // chain is always pending, so the event loop run on a node switch would run the whole
 // walk, loading every node, before showing the selected one.
@@ -2239,9 +2245,7 @@ void CtMainWin::_process_one_ocr_result()
     else {
         _ctStatusBar.ocrLabel.set_markup(
             Glib::ustring::compose(" <small>OCR: %1/%2</small> ", total, total));
-        Glib::signal_timeout().connect_once([this](){
-            _ctStatusBar.ocrLabel.hide();
-        }, 3000);
+        Glib::signal_timeout().connect_once(sigc::mem_fun(_ctStatusBar.ocrLabel, &Gtk::Widget::hide), 3000);
     }
 
     if (not _pOcrManager->resultQueue.empty()) {
