@@ -66,6 +66,23 @@ TEST(FileSystemGroup, get_cherrytree_localedir)
     ASSERT_STREQ(fs::canonical(Glib::build_filename(_CMAKE_SOURCE_DIR, "po")).c_str(), fs::get_cherrytree_localedir().c_str());
 }
 
+#ifndef _WIN32
+TEST(FileSystemGroup, package_dirs)
+{
+    const std::string exePath = fs::get_exe_path().string();
+    const std::string installedDirname = fs::path{CHERRYTREE_DATADIR}.filename().string();
+
+    ASSERT_TRUE(Glib::setenv("APPIMAGE", "/tmp/CherryTree.AppImage"));
+    fs::register_exe_path_detect_if_portable("/tmp/.mount_Cherry/usr/bin/cherrytree-docmodel");
+    EXPECT_EQ("/tmp/.mount_Cherry/usr/share/" + installedDirname, fs::get_cherrytree_datadir().string());
+    EXPECT_EQ("/tmp/.mount_Cherry/usr/share/locale", fs::get_cherrytree_localedir().string());
+    Glib::unsetenv("APPIMAGE");
+
+    fs::register_exe_path_detect_if_portable(exePath.c_str());
+    EXPECT_STREQ(_CMAKE_SOURCE_DIR, fs::get_cherrytree_datadir().c_str());
+}
+#endif /* !_WIN32 */
+
 TEST(FileSystemGroup, is_regular_file)
 {
     ASSERT_FALSE(fs::is_regular_file(""));

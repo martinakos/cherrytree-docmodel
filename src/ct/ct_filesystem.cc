@@ -51,7 +51,7 @@ static std::unordered_map<std::string, std::pair<std::string,std::string>> _alte
 #if defined(_WIN32)
 static fs::path _mingw64Dir;
 #else
-static fs::path _AppImageUsrDir;
+static fs::path _packageUsrDir; // usr in an AppImage, Contents/Resources in a macOS app, or empty
 #endif // _WIN32
 
 // replacement of Glib::canonicalize_filename for Glibmm < 2.64
@@ -141,6 +141,26 @@ const char* get_latex_dvipng_console_bin_prefix()
     return latex_dvipng_console_bin_prefix;
 }
 
+#if defined(__APPLE__)
+// The libraries in the app know only the folders of the computer that built them
+static void _set_macos_app_env_vars(const fs::path& resourcesDir)
+{
+    const fs::path libDir = resourcesDir / "lib";
+    std::string dataDirs = Glib::getenv("XDG_DATA_DIRS");
+    if (dataDirs.empty()) dataDirs = "/usr/local/share:/usr/share";
+    (void)Glib::setenv("XDG_DATA_DIRS", (resourcesDir / "share").string() + ":" + dataDirs, true/*overwrite*/);
+    (void)Glib::setenv("GTK_PATH", (libDir / "gtk-3.0").string(), true/*overwrite*/);
+    (void)Glib::setenv("GDK_PIXBUF_MODULE_FILE", (libDir / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache").string(), true/*overwrite*/);
+    // the Finder starts programs without the folders where latex is installed
+    (void)Glib::setenv("PATH", Glib::getenv("PATH") + ":/Library/TeX/texbin:/opt/homebrew/bin:/usr/local/bin", true/*overwrite*/);
+}
+#endif /* __APPLE__ */
+
+fs::path get_exe_path()
+{
+    return _exePath;
+}
+
 void register_exe_path_detect_if_portable(const char* exe_path)
 {
     _exePath = fs::canonical(exe_path);
@@ -157,11 +177,21 @@ void register_exe_path_detect_if_portable(const char* exe_path)
     const fs::path portableConfigDir = _mingw64Dir.parent_path();
 #else // !_WIN32
     const fs::path portableConfigDir = _exePath.parent_path() / "config";
+    _packageUsrDir.clear();
     if (not Glib::getenv("APPIMAGE").empty()) {
         // APPIMAGE=/home/giuspen/git/cherrytree/build/CherryTree-825b1d77-x86_64.AppImage
         // exePath: /tmp/.mount_CherryaUjoTO/usr/bin/cherrytree
-        _AppImageUsrDir = _exePath.parent_path().parent_path();
+        _packageUsrDir = _exePath.parent_path().parent_path();
     }
+#if defined(__APPLE__)
+    // e.g. /Applications/CherryTree DocModel.app/Contents/MacOS/cherrytree-docmodel
+    //      /Applications/CherryTree DocModel.app/Contents/Resources/share/cherrytree-docmodel
+    const fs::path contentsDir = _exePath.parent_path().parent_path();
+    if (_exePath.parent_path().filename() == "MacOS" and contentsDir.filename() == "Contents") {
+        _packageUsrDir = contentsDir / "Resources";
+        _set_macos_app_env_vars(_packageUsrDir);
+    }
+#endif /* __APPLE__ */
 #endif // !_WIN32
     const fs::path portableConfigFile = portableConfigDir / CtConfig::ConfigFilename;
     if (is_regular_file(portableConfigFile)) {
@@ -515,8 +545,8 @@ fs::path get_cherrytree_datadir()
     //      cherrytree_1.5.0.0_win64_portable\ucrt64\usr\share\cherrytree\icons
     return _mingw64Dir / "usr" / "share" / "cherrytree";
 #else
-    if (not _AppImageUsrDir.empty()) {
-        return _AppImageUsrDir / "share" / "cherrytree";
+    if (not _packageUsrDir.empty()) {
+        return _packageUsrDir / "share" / CtConst::APP_BIN_NAME;
     }
     return CHERRYTREE_DATADIR;
 #endif // _WIN32
@@ -535,8 +565,8 @@ fs::path get_cherrytree_localedir()
 #elif defined(_FLATPAK_BUILD)
    return CHERRYTREE_DATADIR "/locale";
 #else
-    if (not _AppImageUsrDir.empty()) {
-        return _AppImageUsrDir / "share" / "locale";
+    if (not _packageUsrDir.empty()) {
+        return _packageUsrDir / "share" / "locale";
     }
     return CHERRYTREE_LOCALEDIR;
 #endif // _WIN32

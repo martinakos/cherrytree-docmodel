@@ -31,7 +31,11 @@
 #if defined(_WIN32)
 #include <locale>
 #include <codecvt>
-#endif /* _WIN32 */
+#elif defined(__APPLE__)
+#include <climits>
+#include <cstdlib>
+#include <mach-o/dyld.h>
+#endif /* __APPLE__ */
 
 void glib_log_handler(const gchar*/*log_domain*/, GLogLevelFlags log_level, const gchar* message, gpointer user_data)
 {
@@ -87,7 +91,15 @@ int main(int argc, char *argv[])
         std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> converter;
         std::string converted_str = converter.to_bytes(wtf);
         pExePath = converted_str.c_str();
-#endif /* _WIN32 */
+#elif defined(__APPLE__)
+        // argv[0] can be a name without its folder, or a link to the program in the app
+        char path_buff[PATH_MAX];
+        char path_real[PATH_MAX];
+        uint32_t path_size = sizeof(path_buff);
+        if (0 == _NSGetExecutablePath(path_buff, &path_size) and realpath(path_buff, path_real)) {
+            pExePath = path_real;
+        }
+#endif /* __APPLE__ */
         //g_message("exe_path = %s", pExePath);
         fs::register_exe_path_detect_if_portable(pExePath);
     }
