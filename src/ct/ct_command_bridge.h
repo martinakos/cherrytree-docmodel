@@ -175,6 +175,11 @@ public:
     // RT-4: Rich cell format support.
     // Returns true when the tracked widget is a CtTableRich cell.
     bool isTrackingRichCell() const;
+    // Returns true when the tracked widget has no text formatting: a CtCodebox or a
+    // CtTableHeavy/CtTableLight cell.
+    bool isTrackingPlainWidget() const;
+    // Returns true when the tracked widget is a cell of any type of table.
+    bool isTrackingTableCell() const;
     // Returns the GTK buffer of the active rich cell (empty RefPtr if none).
     Glib::RefPtr<Gtk::TextBuffer> getActiveRichCellBuffer();
     // Returns the active CtRichCell pointer, or nullptr if not in a rich cell.

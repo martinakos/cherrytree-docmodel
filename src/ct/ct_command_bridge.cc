@@ -1239,6 +1239,16 @@ bool CtCommandBridge::isTrackingRichCell() const
     return _currentOp == BridgeOp::TrackingWidget && _widgetEditIsRichCell;
 }
 
+bool CtCommandBridge::isTrackingPlainWidget() const
+{
+    return _currentOp == BridgeOp::TrackingWidget && !_widgetEditIsRichCell;
+}
+
+bool CtCommandBridge::isTrackingTableCell() const
+{
+    return _currentOp == BridgeOp::TrackingWidget && _widgetEditRow >= 0;
+}
+
 Glib::RefPtr<Gtk::TextBuffer> CtCommandBridge::getActiveRichCellBuffer()
 {
     if (!isTrackingRichCell() || !_pMainWin) return {};
@@ -1601,7 +1611,8 @@ void CtCommandBridge::beginFormatChange(gint64 nodeId, const std::string& format
 
     // Flush widget edit first so format change gets its own undo entry
     if (_widgetEditNodeId != 0) {
-        endWidgetEdit();
+        endWidgetEdit(); // starts a text edit session
+        endTextEditSession();
     }
 
     // If already capturing a format change, end it first to avoid conflating operations

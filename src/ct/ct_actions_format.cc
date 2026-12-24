@@ -85,6 +85,7 @@ void CtActions::apply_tags_latest()
     if (not _is_there_selected_node_or_error()) return;
     if (not _is_curr_node_not_syntax_highlighting_or_error()) return;
     if (not _is_curr_node_not_read_only_or_error()) return;
+    if (_is_plain_widget_in_use_error()) return;
     if (_pCtConfig->latestTagProp.empty()) {
         CtDialogs::warning_dialog(_("No Previous Text Format Was Performed During This Session."), *_pCtMainWin);
         return;
@@ -158,6 +159,7 @@ void CtActions::_remove_text_formatting(const bool dismiss_link)
     if (not _is_there_selected_node_or_error()) return;
     if (not _is_curr_node_not_syntax_highlighting_or_error()) return;
     if (not _is_curr_node_not_read_only_or_error()) return;
+    if (not dismiss_link and _is_plain_widget_in_use_error()) return;
     auto pBridge = _pCtMainWin->get_command_bridge();
     if (pBridge && pBridge->isActive() && pBridge->isTrackingRichCell()) {
         auto cellBuffer = pBridge->getActiveRichCellBuffer();
@@ -502,6 +504,7 @@ int CtActions::_find_previous_indent_margin(Glib::RefPtr<Gtk::TextBuffer> text_b
 void CtActions::_apply_tag_hN(const char* tagPropScaleVal)
 {
     if (not _is_curr_node_not_read_only_or_error()) return;
+    if (_is_plain_widget_in_use_error()) return;
 
     // Route to rich cell when active
     auto pBridge = _pCtMainWin->get_command_bridge();
@@ -760,12 +763,27 @@ bool CtActions::_apply_paragraph_format_to_rich_cell(const Glib::ustring& tagPro
     return true;
 }
 
+// Without this check the format would be applied to the text of the node.
+bool CtActions::_is_plain_widget_in_use_error()
+{
+    auto pBridge = _pCtMainWin->get_command_bridge();
+    if (!pBridge || !pBridge->isActive() || !pBridge->isTrackingPlainWidget()) return false;
+    if (pBridge->isTrackingTableCell()) {
+        CtDialogs::info_dialog(_("The Text in this Table cannot be Formatted.\nTo Format it, select \"Rich Table\" in \"Edit Table Properties\"."), *_pCtMainWin);
+    }
+    else {
+        CtDialogs::info_dialog(_("The Text in a CodeBox cannot be Formatted."), *_pCtMainWin);
+    }
+    return true;
+}
+
 // RT-4: If a CtRichCell is currently focused, apply the format tag to its buffer
 // and record an EditRichCellCommand. Returns true when handled.
 bool CtActions::_apply_format_to_active_rich_cell(const Glib::ustring& tagProperty,
                                                    const Glib::ustring& value,
                                                    const std::string& description)
 {
+    if (_is_plain_widget_in_use_error()) return true;
     auto pBridge = _pCtMainWin->get_command_bridge();
     if (!pBridge || !pBridge->isActive()) return false;
     if (!pBridge->isTrackingRichCell()) return false;

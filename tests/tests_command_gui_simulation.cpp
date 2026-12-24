@@ -153,6 +153,7 @@ static void _test_table_cell_edit_delta_undo_redo(CtMainWin* pWin);
 static void _test_widget_edit_no_change_no_command(CtMainWin* pWin);
 static void _test_codebox_edit_then_table_edit_separate_commands(CtMainWin* pWin);
 static void _test_modify_widget_delta_undo_redo(CtMainWin* pWin);
+static void _test_format_in_plain_widget_leaves_node_text(CtMainWin* pWin);
 static void _test_rich_table_insert_undo_redo(CtMainWin* pWin);
 static void _test_rich_cell_edit_session_undo_redo(CtMainWin* pWin);
 static void _test_rich_cell_format_undo_redo(CtMainWin* pWin);
@@ -7316,6 +7317,102 @@ void TestCutPasteApp::on_activate()
     remove_window(*pWin);
 }
 
+// A cell of a table that is not rich and a codebox have no text formatting: the format
+// buttons say so, they do not change the text of the node
+static void _test_format_in_plain_widget_leaves_node_text(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    auto ctIter = pWin->get_tree_store().get_node_from_node_name("b");
+    ASSERT_TRUE(ctIter);
+    const gint64 nodeId = ctIter.get_node_id();
+    pWin->get_tree_view().set_cursor_safe(static_cast<Gtk::TreeModel::iterator>(ctIter));
+    GuiEventSimulator::process_pending_events();
+    auto buffer = pWin->curr_buffer();
+
+    // press OK in the message window and keep its text
+    std::string message;
+    auto f_with_message = [&](const std::function<void()>& f_action){
+        message.clear();
+        sigc::connection timer = Glib::signal_timeout().connect([&message](){
+            for (Gtk::Window* pWindow : Gtk::Window::list_toplevels()) {
+                auto pDialog = dynamic_cast<Gtk::MessageDialog*>(pWindow);
+                if (pDialog and pDialog->get_visible()) {
+                    message = pDialog->property_text().get_value();
+                    pDialog->response(Gtk::RESPONSE_OK);
+                }
+            }
+            return true;
+        }, 10);
+        f_action();
+        timer.disconnect();
+        GuiEventSimulator::process_pending_events();
+    };
+    const std::vector<std::pair<const char*, std::function<void()>>> formats{
+        {"bold", [&]{ pActions->apply_tag_bold(); }},
+        {"foreground", [&]{ pActions->apply_tag_foreground(); }},
+        {"h1", [&]{ pActions->apply_tag_h1(); }},
+        {"remove", [&]{ pActions->remove_text_formatting(); }},
+        {"latest", [&]{ pActions->apply_tags_latest(); }}
+    };
+
+    for (const std::string kind : {"light", "heavy", "codebox"}) {
+        pBridge->endTextEditSession();
+        buffer->insert(buffer->end(), "\npagetext \n");
+        const int wordOffset = buffer->get_char_count() - 10;
+        buffer->place_cursor(buffer->end());
+        const int charOffset = buffer->get_char_count();
+        CtTableLight* pLight{nullptr};
+        CtTableHeavy* pHeavy{nullptr};
+        CtCodebox* pCodebox{nullptr};
+        CtAnchoredWidget* pWidget{nullptr};
+        if (kind == "codebox") {
+            pWidget = pCodebox = new CtCodebox{pWin, "celltext", CtConst::PLAIN_TEXT_ID, 200, 50, charOffset, "", true, false, false};
+        }
+        else {
+            CtTableMatrix matrix;
+            for (int r = 0; r < 2; ++r) {
+                matrix.push_back(CtTableRow{});
+                if (kind == "light") matrix.back().push_back(new Glib::ustring{"celltext"});
+                else matrix.back().push_back(new CtTextCell{pWin, "celltext", CtConst::TABLE_CELL_TEXT_ID});
+            }
+            if (kind == "light") pWidget = pLight = new CtTableLight{pWin, matrix, 60, charOffset, "", CtTableColWidths{}};
+            else pWidget = pHeavy = new CtTableHeavy{pWin, matrix, 60, charOffset, "", CtTableColWidths{}};
+        }
+        pWidget->insertInTextBuffer(buffer);
+        pWin->get_tree_store().addAnchoredWidgets(pWin->curr_tree_iter(), {pWidget}, &pWin->get_text_view().mm());
+        GuiEventSimulator::process_pending_events();
+        buffer->place_cursor(buffer->get_iter_at_offset(wordOffset + 3));
+        pBridge->beginTextEditSession(nodeId);
+
+        auto f_focus = [&](){
+            if (pHeavy) pHeavy->curr_cell_text_view().mm().grab_focus();
+            else if (pCodebox) pCodebox->get_text_view().mm().grab_focus();
+            else pLight->grab_focus();
+            pBridge->beginWidgetEdit(nodeId, pWidget, pCodebox ? -1 : 0, pCodebox ? -1 : 0);
+            ASSERT_TRUE(pBridge->isTrackingPlainWidget()) << kind;
+        };
+        const size_t undoSteps = pBridge->getUndoStackDescriptions().size();
+        for (const auto& format : formats) {
+            f_focus();
+            f_with_message(format.second);
+            const char* expected = pCodebox ? "CodeBox" : "Rich Table";
+            EXPECT_NE(std::string::npos, message.find(expected)) << kind << " " << format.first << ": " << message;
+            for (int i = 0; i < 8; ++i) {
+                ASSERT_TRUE(buffer->get_iter_at_offset(wordOffset + i).get_tags().empty()) << kind << " " << format.first;
+            }
+            ASSERT_EQ(undoSteps, pBridge->getUndoStackDescriptions().size()) << kind << " " << format.first;
+        }
+
+        // the paragraph of the widget can still be aligned from inside it
+        f_focus();
+        buffer->place_cursor(buffer->get_iter_at_offset(charOffset));
+        pActions->apply_tag_justify_center();
+        EXPECT_FALSE(buffer->get_iter_at_offset(charOffset).get_tags().empty()) << kind;
+        ASSERT_EQ(undoSteps + 1, pBridge->getUndoStackDescriptions().size()) << kind;
+    }
+}
+
 void TestWidgetEditApp::on_activate()
 {
     _on_startup();
@@ -7331,6 +7428,7 @@ void TestWidgetEditApp::on_activate()
     _test_widget_edit_no_change_no_command(pWin);
     _test_codebox_edit_then_table_edit_separate_commands(pWin);
     _test_modify_widget_delta_undo_redo(pWin);
+    _test_format_in_plain_widget_leaves_node_text(pWin);
 
     pWin->force_exit() = true;
     remove_window(*pWin);

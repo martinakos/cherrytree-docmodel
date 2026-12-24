@@ -402,8 +402,12 @@ private:
     int  _find_previous_indent_margin(Glib::RefPtr<Gtk::TextBuffer> text_buffer = Glib::RefPtr<Gtk::TextBuffer>{});
     void _apply_tag_hN(const char* tagPropScaleVal);
     void _remove_text_formatting(const bool dismiss_link);
+    // A CodeBox or a cell of a table that is not rich has the focus: shows that its text
+    // cannot be formatted and returns true.
+    bool _is_plain_widget_in_use_error();
     // RT-4: routes a format operation into the active rich table cell.
-    // Returns true (and handles everything) when a CtRichCell has focus.
+    // Returns true (and handles everything) when a CtRichCell has focus, and also when the
+    // focused widget has no text formatting (see _is_plain_widget_in_use_error).
     bool _apply_format_to_active_rich_cell(const Glib::ustring& tagProperty, const Glib::ustring& value = "", const std::string& description = "Format text");
     bool _apply_paragraph_format_to_rich_cell(const Glib::ustring& tagProperty, const Glib::ustring& value, const std::string& description = "Format text");
 
