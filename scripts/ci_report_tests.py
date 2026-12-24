@@ -83,7 +83,13 @@ def main(paths):
     for title, output in shown:
         annotate(title, output)
     if rest:
-        annotate(f"{len(rest)} more failures", [title for title, _ in rest])
+        lines = []
+        for title, output in rest:
+            lines.append(title)
+            for number, line in enumerate(output):
+                if ": Failure" in line:
+                    lines += output[number:number + 8]
+        annotate(f"{len(rest)} more failures", lines)
 
     table = "\n".join(["| Log | Result |", "|---|---|", *rows])
     print(table)

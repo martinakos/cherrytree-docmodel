@@ -29,10 +29,16 @@ def list_tests(program):
     return tests
 
 
+def only_tests(tests):
+    # not an argument: on Windows the applications in the tests read the command line of the
+    # process and refuse the options they do not know
+    return dict(os.environ, GTEST_FILTER=":".join(tests))
+
+
 def show_crash(program, test, write):
-    command = ["lldb", "--batch", "-o", "run", "-k", "bt 45", "-k", "quit", "--", program, "--gtest_filter=" + test]
+    command = ["lldb", "--batch", "-o", "run", "-k", "bt 45", "-k", "quit", "--", program]
     try:
-        out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        out = subprocess.run(command, env=only_tests([test]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, timeout=DEBUGGER_SECONDS, check=False).stdout
     except (OSError, subprocess.TimeoutExpired) as error:
         write(f"no backtrace: {error}\n")
@@ -57,7 +63,7 @@ def main(program, log_path):
             log.flush()
 
         while tests:
-            process = subprocess.Popen([program, "--gtest_filter=" + ":".join(tests)],
+            process = subprocess.Popen([program], env=only_tests(tests),
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             started, current = [], None
             for raw_line in process.stdout:
