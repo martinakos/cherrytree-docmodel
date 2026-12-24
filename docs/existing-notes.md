@@ -8,7 +8,7 @@ nav_order: 3
 CherryTree DocModel opens documents made with the original CherryTree. Make a copy in its own format before you edit them.
 
 {: .warning }
-Saving writes to the file you opened, even when it belongs to the original CherryTree. Autosave is on by default and saves changes every minute. Use **Save As** before you change anything.
+Saving writes to the file you opened, even when it belongs to the original CherryTree. Autosave is on by default and saves changes every 10 minutes. Use **Save As** before you change anything.
 
 ## Make a copy first
 

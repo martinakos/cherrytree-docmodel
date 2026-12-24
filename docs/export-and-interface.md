@@ -59,7 +59,7 @@ You can add an item that moves the selected node to a place you use often, such 
 
 ## Status bar and header bar
 
-The status bar shows the cursor position, node ID, node type, dates and zoom. The header bar, above the page, shows the node name and buttons for the last nodes you visited.
+The status bar shows the cursor position, node ID, node type, dates and zoom. The header bar, above the page, shows the node name and buttons for the last nodes you visited. It is hidden until you turn it on.
 
 You can change both in **Preferences > Interface**:
 

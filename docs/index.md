@@ -47,7 +47,7 @@ There is no ready-made package for macOS.
 CherryTree DocModel is a separate program called `cherrytree-docmodel`, with a purple icon, so both can be installed on the same computer.
 
 {: .warning }
-If you already have CherryTree notes, read [Opening existing notes](existing-notes.md) before you edit them. Changes are saved to the file you opened, automatically, every minute.
+If you already have CherryTree notes, read [Opening existing notes](existing-notes.md) before you edit them. Changes are saved to the file you opened, automatically, every 10 minutes.
 
 ## What the fork adds
 
