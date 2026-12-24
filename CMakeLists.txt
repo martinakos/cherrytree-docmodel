@@ -6,8 +6,12 @@ file(READ "debian/changelog" CHANGELOG)
 string(REGEX MATCH "cherrytree-docmodel +\\(([0-9]+)\\.([0-9]+)\\.([0-9]+)(\\+[a-zA-Z0-9]+)?[-]" _ ${CHANGELOG})
 set(CT_VERSION ${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}${CMAKE_MATCH_4})
 set(CT_VERSION_DOTTED ${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3})
-set(CT_VERSION_WINDOWS_BUILD 0)
-set(CT_VERSION_WINDOWS ${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},${CT_VERSION_WINDOWS_BUILD})
+# the fourth number of the Windows version is the docmodel number: 1.7.4+docmodel24 -> 1.7.4.24
+string(REGEX MATCH "[0-9]+$" CT_VERSION_WINDOWS_BUILD "${CMAKE_MATCH_4}")
+if(NOT CT_VERSION_WINDOWS_BUILD)
+  set(CT_VERSION_WINDOWS_BUILD 0)
+endif()
+string(REPLACE "." "," CT_VERSION_WINDOWS "${CT_VERSION_DOTTED}.${CT_VERSION_WINDOWS_BUILD}")
 message(STATUS "CT_VERSION = ${CT_VERSION}")
 
 # APPLE has issues with installing in /usr/bin because of SIP
