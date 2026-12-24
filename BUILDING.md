@@ -211,6 +211,14 @@ pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-gspell mingw-w64-ucrt-x86_6
 pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-texlive-core mingw-w64-ucrt-x86_64-gettext git nano
 ```
 
+Create the format file of latex, needed for LatexBoxes support:
+```sh
+mkdir -p /ucrt64/var/lib/texmf/web2c/pdftex
+cd /ucrt64/var/lib/texmf/web2c/pdftex
+pdftex -ini -jobname=latex -progname=latex *latex.ini
+cd -
+```
+
 use native windows theme
 ```sh
 mkdir /etc/gtk-3.0
