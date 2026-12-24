@@ -1,5 +1,7 @@
 name: Windows/MSYS2
 on:
+  push: # TEMPORARY
+    branches: [ci/windows-macos]
   workflow_dispatch:
     inputs:
       sign_build:
@@ -214,6 +216,9 @@ jobs:
             throw "ISCC not found at $isccExe"
           }
           & $isccExe "/Q" "scripts\cherrytree.iss"
+      - name: Check that the installer leaves the original CherryTree alone
+        shell: powershell
+        run: scripts\ci_installer.ps1 (Resolve-Path 'build\cherrytree-docmodel_*_win64_setup.exe').Path
       - name: Upload Unsigned Artifact
         id: upload-unsigned-artifact
         uses: actions/upload-artifact@v7
