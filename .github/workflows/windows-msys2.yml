@@ -46,6 +46,7 @@ jobs:
             mingw-w64-ucrt-x86_64-fmt
             mingw-w64-ucrt-x86_64-spdlog
             mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+            mingw-w64-ucrt-x86_64-opencv
             mingw-w64-ucrt-x86_64-texlive-core
             mingw-w64-ucrt-x86_64-gettext
             p7zip
@@ -65,6 +66,10 @@ jobs:
           if [ "${BUILD_NOLATEX}" = "true" ]; then
             scripts/generate_nolatex_iss.sh
           fi
+      - name: Check that the packaged program has all its libraries
+        run: |
+          cd build/*_win64_portable/ucrt64/bin
+          PATH="/c/Windows/System32:/usr/bin" ./cherrytree-docmodel.exe --version
       - name: Ensure Inno Setup
         shell: powershell
         run: |
