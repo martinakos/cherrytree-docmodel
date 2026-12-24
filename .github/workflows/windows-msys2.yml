@@ -90,13 +90,35 @@ jobs:
           if (!$reading) {
             throw 'The program did not start to read the images'
           }
+      - name: Check that the packaged program draws formulas
+        shell: powershell
+        run: |
+          # started from another folder, as with a double-click on a document
+          $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
+          $document = Join-Path $env:TEMP 'formulas.ctbx'
+          Copy-Item (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName $document
+          $env:PATH = 'C:\Windows\System32;C:\Windows'
+          $log = Join-Path $env:TEMP 'formulas.log'
+          $export = Join-Path $env:TEMP 'formulas'
+          $process = Start-Process $exe -ArgumentList $document, '-x', $export, '-w' -PassThru -RedirectStandardOutput $log
+          if (!$process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'The program did not end'
+          }
+          if (!(Get-ChildItem $export -Recurse -Filter '*.html')) {
+            throw 'The document was not exported'
+          }
+          $errors = Select-String -Path $log -Pattern 'latex', 'dvipng'
+          if ($errors) {
+            throw "The formula was not drawn: $errors"
+          }
       - name: Check that an AI agent can use the packaged program
         shell: powershell
         run: |
           $exe = (Resolve-Path 'build\*_win64_portable\ucrt64\bin\cherrytree-docmodel.exe').Path
           $document = (Get-ChildItem 'tests\data_*\test_*.ctb' | Select-Object -First 1).FullName
-          # settings left by the check before
-          Remove-Item "$env:LOCALAPPDATA\cherrytree\config.cfg" -ErrorAction SilentlyContinue
+          # settings left by the checks before
+          Remove-Item "$env:LOCALAPPDATA\cherrytree-docmodel\config.cfg" -ErrorAction SilentlyContinue
           $env:PATH = 'C:\Windows\System32;C:\Windows;' + (Split-Path (Get-Command python).Source)
           python scripts\ci_agent_access.py $exe $document
           if ($LASTEXITCODE -ne 0) { exit 1 }

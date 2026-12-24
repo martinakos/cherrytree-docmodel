@@ -175,6 +175,8 @@ public:
     static void ensureRenderingBinariesTested();
     static Glib::ustring getRenderingErrorMessage(const Glib::ustring* pLatexText = nullptr);
     static bool isLatexTextSafe(const Glib::ustring& latexText);
+    // The first error in the log file of latex, empty when there is none
+    static std::string getErrorFromLog(const std::string& latexLog);
 
     void to_xml(xmlpp::Element* p_node_parent, const int offset_adjustment, CtStorageCache* cache, const std::string& multifile_dir) override;
     bool to_sqlite(sqlite3* pDb, const gint64 node_id, const int offset_adjustment, CtStorageCache* cache) override;

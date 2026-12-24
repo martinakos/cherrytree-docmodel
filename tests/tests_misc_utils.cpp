@@ -57,6 +57,15 @@ TEST(MiscUtilsGroup, latex_file_io_bypass_filter)
         "\\documentclass{article}\\begin{document}$a^2+b^2=c^2$\\end{document}"));
 }
 
+TEST(MiscUtilsGroup, latex_error_from_log)
+{
+    ASSERT_EQ("LaTeX Error: File `mhchem.sty' not found. (l.3 \\begin)", CtImageLatex::getErrorFromLog(
+        "This is pdfTeX\n(./a.tex\n\n! LaTeX Error: File `mhchem.sty' not found.\r\n\nType X to quit\n\n"
+        "! Emergency stop.\n<read *> \n\nl.3 \\begin\n        {document}\n"));
+    ASSERT_EQ("Emergency stop.", CtImageLatex::getErrorFromLog("(./a.tex\n! Emergency stop.\n<*> a.tex\n"));
+    ASSERT_EQ("", CtImageLatex::getErrorFromLog("This is pdfTeX\nOutput written on ./a.dvi (1 page, 668 bytes).\n"));
+}
+
 TEST(MiscUtilsGroup, get_encoding)
 {
     auto _get_file_encoding = [](const std::string& inFilepath)->std::string{
