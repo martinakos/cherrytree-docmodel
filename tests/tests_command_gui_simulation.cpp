@@ -8130,7 +8130,8 @@ static void _test_rich_cell_image_zoom_after_paste_outside(CtMainWin* pWin)
               targets.end())
         << "clipboard must carry CTD_RICH after image_copy";
     auto sdata = clip->wait_for_contents(CtConst::TARGET_CTD_RICH_TEXT);
-    Glib::ustring xml = sdata.get_text();
+    // not get_text(): on macOS the data comes with the type CTD_RICH instead of a text type
+    Glib::ustring xml = sdata.get_data_as_string();
     ASSERT_FALSE(xml.empty());
 
     // Paste into the main buffer at end (outside the table).  Driving
@@ -8194,7 +8195,8 @@ static void _test_rich_cell_image_zoom_after_paste_into_rich_cell(CtMainWin* pWi
 
     auto clip = Gtk::Clipboard::get();
     auto sdata = clip->wait_for_contents(CtConst::TARGET_CTD_RICH_TEXT);
-    Glib::ustring xml = sdata.get_text();
+    // not get_text(): on macOS the data comes with the type CTD_RICH instead of a text type
+    Glib::ustring xml = sdata.get_data_as_string();
     ASSERT_FALSE(xml.empty());
 
     // Insert a second rich table after the first.
