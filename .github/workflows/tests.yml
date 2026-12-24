@@ -92,7 +92,8 @@ jobs:
           retention-days: 14
 
   macos:
-    # when GitHub has no machine free for a job, it cancels it after 15 minutes
+    # by hand only: GitHub has few of these machines, and cancels a job that gets none in 15 minutes
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
     steps:

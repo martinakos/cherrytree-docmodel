@@ -1,7 +1,5 @@
 name: Windows/MSYS2
 on:
-  push:
-    branches: [ci/windows-macos]
   workflow_dispatch:
     inputs:
       sign_build:
