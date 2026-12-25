@@ -171,6 +171,7 @@ void CtActions::export_to_pdf_auto(const std::string& dir, bool overwrite)
 {
     spdlog::debug("pdf export to: {}", dir);
     spdlog::debug("overwrite: {}", overwrite);
+    g_mkdir_with_parents(dir.c_str(), 0777);
     _export_print(true, dir, overwrite);
 }
 
@@ -187,6 +188,7 @@ void CtActions::export_to_txt_auto(const std::string& dir, bool overwrite, bool 
     spdlog::debug("txt export to: {}", dir);
     spdlog::debug("overwrite: {} single_file: {}", overwrite, single_file);
     _export_options.single_file = single_file;
+    g_mkdir_with_parents(dir.c_str(), 0777);
     _export_to_txt(dir, overwrite);
 }
 
@@ -341,6 +343,11 @@ void CtActions::_export_to_html(const fs::path& auto_path, bool auto_overwrite)
            fs::open_folderpath(ret_html_path, _pCtConfig);
         }
     }
+    catch (Glib::Error& e) { // e.g. the folder cannot be written; not a std::exception in GTK3
+        const Glib::ustring message = e.what();
+        spdlog::error("{}", message.raw());
+        CtDialogs::error_dialog(str::xml_escape(message), *_pCtMainWin);
+    }
     catch (std::exception& e) {
         spdlog::error(e.what());
         CtDialogs::error_dialog(e.what(), *_pCtMainWin);
@@ -403,6 +410,11 @@ void CtActions::_export_to_txt(const fs::path& auto_path, bool auto_overwrite)
             if (txt_filepath.empty()) return;
             CtExport2Txt{_pCtMainWin}.node_export_to_txt(_pCtMainWin->curr_tree_iter(), txt_filepath, _export_options, iter_start.get_offset(), iter_end.get_offset());
         }
+    }
+    catch (Glib::Error& e) { // e.g. the folder cannot be written; not a std::exception in GTK3
+        const Glib::ustring message = e.what();
+        spdlog::error("{}", message.raw());
+        CtDialogs::error_dialog(str::xml_escape(message), *_pCtMainWin);
     }
     catch (std::exception& e) {
         spdlog::error(e.what());

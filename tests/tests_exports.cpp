@@ -163,6 +163,49 @@ INSTANTIATE_TEST_CASE_P(
             std::make_tuple(UT::testMultiFileSourCherry, "--export_to_txt_dir"))
 );
 
+// Export from the command line to a folder that does not exist
+class ExportsMissingFolderTests : public ::testing::TestWithParam<std::tuple<std::string, std::string>>
+{
+protected:
+    void runExport(TestCtApp& testCtApp, const fs::path& outDirpath)
+    {
+        const std::vector<std::string> vec_args{
+            "cherrytree", UT::testCtbDocPath, std::get<0>(GetParam()), outDirpath.string(), "--export_single_file"};
+        testCtApp.register_args(&vec_args);
+        gchar** pp_args = CtStrUtil::vector_to_array(vec_args);
+        testCtApp.run(vec_args.size(), pp_args);
+        g_strfreev(pp_args);
+    }
+};
+
+TEST_P(ExportsMissingFolderTests, CreatesTheFolder)
+{
+    TestCtApp testCtApp{};
+    const fs::path outDirpath = testCtApp.getCtTmp()->getHiddenDirPath("UT") / "missing" / "folder";
+    ASSERT_FALSE(fs::exists(outDirpath));
+    runExport(testCtApp, outDirpath);
+    EXPECT_TRUE(fs::exists(outDirpath / (Glib::path_get_basename(UT::testCtbDocPath) + std::get<1>(GetParam()))));
+}
+
+// The error must not open a dialog, that would stop the program for ever
+TEST_P(ExportsMissingFolderTests, EndsWhenTheFolderCannotBeCreated)
+{
+    TestCtApp testCtApp{};
+    const fs::path notDirpath = testCtApp.getCtTmp()->getHiddenDirPath("UT") / "file";
+    Glib::file_set_contents(notDirpath.string(), "not a folder");
+    runExport(testCtApp, notDirpath / "folder");
+    EXPECT_EQ("not a folder", Glib::file_get_contents(notDirpath.string()));
+}
+
+INSTANTIATE_TEST_CASE_P(
+        ExportsTests,
+        ExportsMissingFolderTests,
+        ::testing::Values(
+            std::make_tuple("--export_to_txt_dir", ".txt"),
+            std::make_tuple("--export_to_pdf_dir", ".pdf"),
+            std::make_tuple("--export_to_html_dir", "_HTML"))
+);
+
 // Rich-table specific export tests. The fixture
 // (tests/data_данные/test_rich_table.ctd) contains a single rich table that
 // exercises the features that needed fixing in the export code:

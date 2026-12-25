@@ -843,6 +843,13 @@ void CtDialogs::warning_dialog(const Glib::ustring& message,
 void CtDialogs::error_dialog(const Glib::ustring& message,
                              Gtk::Window& parent)
 {
+    if (auto* pCtMainWin = dynamic_cast<CtMainWin*>(&parent)) {
+        if (pCtMainWin->no_gui()) {
+            // Export from the command line: nobody can close a dialog, and the program would wait for ever
+            spdlog::error("{}", message.raw());
+            return;
+        }
+    }
 #if GTK_MAJOR_VERSION < 4
     Gtk::MessageDialog dialog{parent, message, true/*use_markup*/, Gtk::MESSAGE_ERROR, Gtk::BUTTONS_OK, true/*modal*/};
     dialog.set_title(_("Error"));
