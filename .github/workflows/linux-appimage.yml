@@ -31,6 +31,7 @@ jobs:
             libxml++2.6-dev \
             libsqlite3-dev \
             libgspell-1-dev \
+            libhunspell-dev \
             libcurl4-openssl-dev \
             libuchardet-dev \
             libfribidi-dev \
