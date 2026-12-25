@@ -142,7 +142,9 @@ def main(program, document):
     with open(config_path, "w", encoding="utf-8") as config:
         config.write("[state]\nagent_access_enabled=true\n")
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+    # Python 3.9, the one of macOS, does not have this; it is needed on Windows only
+    options = {"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}
+    with tempfile.TemporaryDirectory(**options) as folder:
         document = shutil.copy(document, os.path.join(folder, "agent.ctb"))
 
         agent = Agent(program)

@@ -1,30 +1,30 @@
 name: MacOS/Brew
-on: [workflow_dispatch]
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   macos-brew:
-    runs-on: macos-latest
+    # the libraries of Homebrew need the macOS version of this computer or a later one
+    runs-on: macos-15
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - name: Cache Homebrew downloads
-        uses: actions/cache@v5
-        with:
-          path: ~/Library/Caches/Homebrew/downloads
-          key: homebrew-${{ runner.os }}-${{ hashFiles('.github/parameters/setup-brew.txt') }}
-          restore-keys: |
-            homebrew-${{ runner.os }}-
+      - name: Checkout the OCR libraries
+        run: git submodule update --init --depth 1 src/ncnn src/paddleocr_ncnn
       - name: Install Dependencies
         run: |
           if brew tap | grep -qx "aws/tap"; then
             brew untap aws/tap
           fi
           brew install adwaita-icon-theme \
+                       dylibbundler \
+                       ninja \
                        gspell \
                        gtkmm3 \
                        gtksourceview4 \
@@ -42,27 +42,39 @@ jobs:
       - name: CI-Build
         run: |
           BREW_PREFIX="$(brew --prefix)"
-          pkg-config gtkmm-3.0 --cflags --libs
-          ls -la "$(brew --prefix gtkmm3)/lib"
-          cmake -S . -B build \
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_INSTALL_PREFIX="${BREW_PREFIX}" \
                 -DCMAKE_FIND_FRAMEWORK=LAST \
-                -DWITH_LIBXMLPP5=ON \
-                -DUSE_NCNN=ON -DCMAKE_PREFIX_PATH="${BREW_PREFIX}/opt/libomp" \
-                -DBUILD_TESTING='' -DCMAKE_VERBOSE_MAKEFILE=ON \
-                -DCMAKE_EXE_LINKER_FLAGS="-L${BREW_PREFIX}/lib"
-          VERBOSE=1 cmake --build build
-          mkdir -p artifact
-          cp build/cherrytree-docmodel artifact/
-          file artifact/cherrytree-docmodel > artifact/cherrytree-docmodel.file.txt
-          otool -L artifact/cherrytree-docmodel > artifact/cherrytree-docmodel.otool.txt
-          pip3 install --break-system-packages pyobjc-framework-Cocoa
-      - name: Upload cherrytree artifact
+                -DCMAKE_PREFIX_PATH="${BREW_PREFIX}/opt/libomp" \
+                -DCMAKE_EXE_LINKER_FLAGS="-L${BREW_PREFIX}/lib" \
+                -DWITH_LIBXMLPP5=ON -DUSE_NCNN=ON -DBUILD_TESTING=''
+          cmake --build build
+      - name: Make the app and the dmg
+        run: |
+          mkdir -p logs
+          set -o pipefail
+          scripts/macos_make_dmg.sh build 2>&1 | tee logs/make_dmg.log
+      - name: Check that the app works without Homebrew
+        timeout-minutes: 12
+        run: scripts/ci_macos_app.sh build/CherryTree-DocModel-*.dmg logs
+      - name: Upload Artifact
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
-          name: cherrytree-macos-brew-${{ github.sha }}
+          name: cherrytree-macos
+          path: build/CherryTree-DocModel-*.dmg
+          retention-days: 30
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-logs
           path: |
-            artifact/
-          retention-days: 3
-          overwrite: true
-          if-no-files-found: error
+            logs/
+            build/macos/dylibbundler.log
+          retention-days: 14
+      - name: Upload to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" build/CherryTree-DocModel-*.dmg --clobber
