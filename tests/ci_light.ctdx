@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cherrytree><node name="n" unique_id="1" prog_lang="custom-colors" tags="" readonly="0" custom_icon_id="0" is_bold="0" foreground="" ts_creation="1" ts_lastsave="1"><rich_text>light:
+</rich_text><rich_text>
+heavy:
+</rich_text><rich_text>
+empty light:
+</rich_text><rich_text>
+end</rich_text>
+<table char_offset="7" justification="left" col_min="60" col_max="60" col_widths="0,0,0" is_light="1"><row><cell>a</cell><cell>b</cell><cell>c</cell></row><row><cell>h1</cell><cell>h2</cell><cell>h3</cell></row></table>
+<table char_offset="16" justification="left" col_min="60" col_max="60" col_widths="0,0,0"><row><cell>a</cell><cell>b</cell><cell>c</cell></row><row><cell>h1</cell><cell>h2</cell><cell>h3</cell></row></table>
+<table char_offset="31" justification="left" col_min="60" col_max="60" col_widths="0,0,0" is_light="1"><row><cell></cell><cell></cell><cell></cell></row><row><cell></cell><cell></cell><cell></cell></row></table>
+</node></cherrytree>
