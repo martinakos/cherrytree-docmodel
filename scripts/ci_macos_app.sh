@@ -59,12 +59,22 @@ if [ -n "${PID}" ]; then
   check "the spelling module is loaded" grep -q enchant_applespell "${LOGS}/files.log"
   check "the SVG module is loaded" grep -qE 'pixbufloader.svg' "${LOGS}/files.log"
   check "the app reads the images" bash -c "ls /tmp/ct_ocr_config_${PID}.json \"\${TMPDIR}\"/ct_ocr_config_${PID}.json 2> /dev/null | grep -q ."
-  # the program writes the document in its settings only when it quits in the normal way
+  # opening this old document changes it: Quit must ask before the changes are lost
+  limit 10 osascript -e 'tell application "CherryTree DocModel" to quit'
+  screencapture -x "${LOGS}/quit.png" || echo "no picture of the screen"
+  check "Quit waits when there are changes" kill -0 "${PID}"
+  kill "${PID}" 2> /dev/null; sleep 3
+  kill -9 "${PID}" 2> /dev/null
+  printf '[misc]\nautosave_on_quit=true\n' > "${CONFIG}/config.cfg"
+  open -n --stdout "${LOGS}/app2.log" --stderr "${LOGS}/app2.log" "${TEST_DIR}/document.ctbx"
+  sleep 15
+  PID="$(pgrep -f "${EXE}" | head -1)"
+  check "the app starts again" test -n "${PID}"
   limit 20 osascript -e 'tell application "CherryTree DocModel" to quit'
   sleep 5
-  check "Quit ends the app" bash -c "! kill -0 ${PID} 2> /dev/null"
+  check "Quit ends the app" bash -c "! kill -0 ${PID:-0} 2> /dev/null"
   check "Quit saves the settings" grep -q document.ctbx "${CONFIG}/config.cfg"
-  kill "${PID}" 2> /dev/null; sleep 2
+  pkill -f "${EXE}"; sleep 2
 else
   fail "the document does not open in the app"
 fi
