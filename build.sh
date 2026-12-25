@@ -271,8 +271,27 @@ then
   mkdir -p AppDir/usr/share
   [ -d /usr/share/gtksourceview-4 ] && cp -rv /usr/share/gtksourceview-4 AppDir/usr/share/ || echo "!! /usr/share/gtksourceview-4 NOT FOUND !!"
   DESTDIR=AppDir ninja install
-  ./linuxdeploy-x86_64.AppImage \
+  # The enchant library of the distribution loads its spelling plugins from a fixed folder of the computer,
+  # which can have them for another version. This one loads the plugin that is next to it in the AppImage.
+  # The dictionaries are the ones of the computer, in /usr/share/hunspell.
+  ENCHANT="enchant-2.3.2"
+  [ -f ${ENCHANT}.tar.gz ] || wget --timeout=30 --tries=3 -O ${ENCHANT}.tar.gz "https://github.com/rrthomas/enchant/releases/download/v2.3.2/${ENCHANT}.tar.gz"
+  echo "ce9ba47fd4d34031bd69445598a698a6611602b2b0e91d705e91a6f5099ead6e  ${ENCHANT}.tar.gz" | sha256sum -c
+  rm -rf ${ENCHANT} enchant-install
+  tar xf ${ENCHANT}.tar.gz
+  (
+    cd ${ENCHANT}
+    ./configure --prefix=/usr --enable-relocatable --disable-static --disable-gcc-warnings \
+        --with-hunspell --with-hunspell-dir=/usr/share/hunspell \
+        --without-nuspell --without-aspell --without-hspell --without-voikko
+    make -j 4
+    make install DESTDIR="${PWD}/../enchant-install"
+  )
+  mkdir -p AppDir/usr/lib/enchant-2
+  cp -v enchant-install/usr/lib/enchant-2/enchant_hunspell.so AppDir/usr/lib/enchant-2/
+  LD_LIBRARY_PATH="${PWD}/enchant-install/usr/lib" ./linuxdeploy-x86_64.AppImage \
         --appdir AppDir \
+        --deploy-deps-only AppDir/usr/lib/enchant-2 \
         --plugin gtk \
         --output appimage \
         --icon-file ../icons/cherrytree-docmodel.svg \

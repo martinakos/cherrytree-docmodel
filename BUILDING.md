@@ -35,6 +35,7 @@ This works on any operating system that supports Docker.
 ```
 
 ## To create an AppImage bundle
+This also needs `libhunspell-dev`.
 ```sh
 ./build.sh appimage
 ```
