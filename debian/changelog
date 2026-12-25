@@ -11,6 +11,9 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
     minutes, protected areas lock after 1 minute
   * AppImage: it did not find its data, so it did not read the text in
     images, and had no styles for the HTML export and no guide for AI agents
+  * AppImage: spell checking works on newer Linux distributions
+  * An export from the command line waited for ever when it could not write
+    the file; the PDF and single text file exports now create the folder
   * Protected areas:
     - the timeline no longer stores text typed in an unlocked area, or the
       names of its nodes
