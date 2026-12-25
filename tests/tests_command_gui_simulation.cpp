@@ -10371,3 +10371,79 @@ TEST(CommandGuiSimulationTests, EmojiInsert)
     ASSERT_EQ(0, ret_val);
     flush_gtk_events();
 }
+
+// The rows of a lightweight table have to be completely visible in the text, also in a new table.
+class TestLightTableAndIconsApp : public CtApp {
+public:
+    TestLightTableAndIconsApp() : CtApp{"_test_gui_light_table_icons", Gio::APPLICATION_NON_UNIQUE} { _no_gui = true; }
+private:
+    void on_activate() final;
+};
+
+void TestLightTableAndIconsApp::on_activate()
+{
+    _on_startup();
+    auto _quitGuard = scope_guard([this](void*) { quit(); });
+    CtMainWin* pWin = _create_window(true/*start_hidden*/);
+    ASSERT_TRUE(pWin->file_open(fs::path(UT::unitTestsDataDir) / "test_документ.ctb", ""/*node*/, ""/*anchor*/, UT::testPassword));
+    pWin->show_all();
+    const CtTreeIter nodeIter = pWin->get_tree_store().get_node_from_node_name("йцукенгшщз");
+    ASSERT_TRUE(nodeIter);
+    pWin->get_tree_view().set_cursor_safe(nodeIter);
+    GuiEventSimulator::process_pending_events();
+
+    CtTableMatrix matrix;
+    for (int r = 0; r < 3; ++r) {
+        matrix.push_back(CtTableRow{});
+        for (int c = 0; c < 3; ++c) matrix.back().push_back(new Glib::ustring{});
+    }
+    auto pLight = new CtTableLight{pWin, matrix, 200, 0/*charOffset*/, "", CtTableColWidths{}};
+    pLight->insertInTextBuffer(pWin->curr_buffer());
+    pWin->get_tree_store().addAnchoredWidgets(pWin->curr_tree_iter(), {pLight}, &pWin->get_text_view().mm());
+    const gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
+    while (g_get_monotonic_time() < deadline) {
+        GuiEventSimulator::process_pending_events();
+        g_usleep(10000);
+    }
+
+    auto pFrame = dynamic_cast<Gtk::Frame*>(pLight->get_child());
+    ASSERT_TRUE(pFrame);
+    auto pTreeView = dynamic_cast<Gtk::TreeView*>(pFrame->get_child());
+    ASSERT_TRUE(pTreeView);
+    Gdk::Rectangle lastRow;
+    pTreeView->get_background_area(Gtk::TreePath{"2"}, *pTreeView->get_column(0), lastRow);
+    EXPECT_GT(lastRow.get_height(), 1);
+    EXPECT_GE(pTreeView->get_allocated_height(), lastRow.get_y() + lastRow.get_height());
+
+    // the colour of the lines between the cells
+    GdkRGBA lineColour;
+    gtk_style_context_get_border_color(gtk_widget_get_style_context(GTK_WIDGET(pTreeView->gobj())), GTK_STATE_FLAG_NORMAL, &lineColour);
+    EXPECT_NEAR(0.5, lineColour.red, 0.01);
+    EXPECT_NEAR(1.0, lineColour.alpha, 0.01);
+
+    // on Windows at 150% the toolbar icons follow the scale of the text
+    auto pScreen = Gdk::Screen::get_default();
+    const double prevResolution = pScreen->get_resolution();
+    pScreen->set_resolution(144);
+#if defined(_WIN32)
+    EXPECT_DOUBLE_EQ(1.5, CtMiscUtil::get_icons_missing_scale());
+#else
+    EXPECT_DOUBLE_EQ(1.0, CtMiscUtil::get_icons_missing_scale());
+#endif
+    pScreen->set_resolution(prevResolution);
+
+    pWin->force_exit() = true;
+    remove_window(*pWin);
+}
+
+TEST(CommandGuiSimulationTests, LightTableAndIcons)
+{
+    g_log_set_handler("Gtk", G_LOG_LEVEL_WARNING, +[](const gchar*, GLogLevelFlags, const gchar*, gpointer){}, nullptr);
+    TestLightTableAndIconsApp app;
+    const std::vector<std::string> vecArgs{"cherrytree"};
+    gchar** pp_args = CtStrUtil::vector_to_array(vecArgs);
+    const int ret_val = app.run(vecArgs.size(), pp_args);
+    g_strfreev(pp_args);
+    ASSERT_EQ(0, ret_val);
+    flush_gtk_events();
+}

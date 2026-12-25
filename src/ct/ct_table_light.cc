@@ -120,6 +120,13 @@ void CtTableLight::_reset(CtTableMatrix& tableMatrix)
 #if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
     _pManagedTreeView->signal_button_press_event().connect(sigc::mem_fun(*this, &CtTableCommon::on_table_button_press_event), false);
     _pManagedTreeView->signal_event_after().connect(sigc::mem_fun(*this, &CtTableLight::_on_treeview_event_after));
+    // GTK updates the height of the rows after a change of font but keeps the previous height of the table, cutting the last row
+    g_signal_connect(_pManagedTreeView->gobj(), "style-updated", G_CALLBACK(+[](GtkWidget* pWidget, gpointer){
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, +[](gpointer pData)->gboolean{
+            gtk_widget_queue_resize(GTK_WIDGET(pData));
+            return G_SOURCE_REMOVE;
+        }, g_object_ref(pWidget), g_object_unref); // the table may be deleted in the meantime
+    }), nullptr);
 #endif
 
     _pManagedTreeView->get_style_context()->add_class("ct-table-light");

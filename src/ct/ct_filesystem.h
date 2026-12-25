@@ -120,6 +120,8 @@ path get_cherrytree_config_filepath();
 path get_cherrytree_config_language_specs_dirpath();
 path get_cherrytree_config_styles_dirpath();
 path get_cherrytree_config_icons_dirpath();
+// Replace the icons of the user with the installed ones in folderName, or just remove them if nullptr
+void set_cherrytree_config_icons(const char* folderName);
 path get_cherrytree_config_user_style_filepath(const unsigned num);
 // Filepath is a url so not an fs::path
 std::string download_file(const std::string& filepath,

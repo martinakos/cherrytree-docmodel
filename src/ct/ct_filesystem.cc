@@ -636,6 +636,25 @@ fs::path get_cherrytree_config_icons_dirpath()
     return get_cherrytree_configdir() / CtConfig::ConfigIconsDirname;
 }
 
+void set_cherrytree_config_icons(const char* folderName)
+{
+    const fs::path configIcons_dst = get_cherrytree_config_icons_dirpath();
+    if (fs::exists(configIcons_dst)) {
+        fs::remove_all(configIcons_dst);
+    }
+    if (folderName) {
+        const fs::path installedIcons_src = get_cherrytree_datadir() / CtConfig::ConfigIconsDirname / folderName;
+        if (not fs::is_directory(installedIcons_src)) {
+            spdlog::warn("{} missing {}", __FUNCTION__, installedIcons_src.string());
+            return;
+        }
+        g_mkdir(configIcons_dst.c_str(), 0744);
+        for (const auto& filepath : fs::get_dir_entries(installedIcons_src)) {
+            fs::copy_file(filepath, configIcons_dst / filepath.filename());
+        }
+    }
+}
+
 fs::path get_cherrytree_config_user_style_filepath(const unsigned num)
 {
     return fs::canonical(get_cherrytree_config_styles_dirpath() / ("user-style-" + std::to_string(num) + ".xml"));

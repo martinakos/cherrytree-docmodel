@@ -89,6 +89,10 @@ jobs:
           if (!$reading) {
             throw 'The program did not start to read the images'
           }
+          # this was the first start of the program
+          if (!(Test-Path "$env:LOCALAPPDATA\cherrytree-docmodel\icons\ct_save.svg")) {
+            throw 'The light theme icons are not the default'
+          }
       - name: Check that the packaged program draws formulas
         shell: powershell
         run: |

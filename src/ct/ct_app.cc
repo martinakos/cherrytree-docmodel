@@ -217,7 +217,11 @@ void CtApp::_on_startup()
         }
     }
 
-    const fs::path user_dir_icons = config_dir / "icons";
+    const fs::path user_dir_icons = fs::get_cherrytree_config_icons_dirpath();
+    if (not fs::exists(fs::get_cherrytree_config_filepath()) and not fs::exists(user_dir_icons)) {
+        // first start: the light theme icons are the default
+        fs::set_cherrytree_config_icons("Breeze_Light_icons");
+    }
 #if GTKMM_MAJOR_VERSION >= 4
     _rIcontheme = Gtk::IconTheme::get_for_display(Gdk::Display::get_default());
     _rIcontheme->add_search_path(user_dir_icons.string());

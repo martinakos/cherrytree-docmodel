@@ -265,6 +265,11 @@ std::string get_node_hierarchical_name(const CtTreeIter tree_iter, const char* s
 std::string clean_from_chars_not_for_filename(std::string filename);
 
 Gtk::BuiltinIconSize getIconSize(int size);
+#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
+// Part of the screen scale that GTK applies to the text but not to the icons, e.g. 1.5 on Windows at 150%
+double get_icons_missing_scale();
+Gtk::IconSize getIconSizeScaled(int size, const double scale);
+#endif
 
 void set_widget_margins(Gtk::Widget& widget, int top, int bottom, int left, int right);
 Gtk::Button* dialog_add_button(Gtk::Dialog* pDialog, const char* text, Gtk::ResponseType response, const char* stock_id, const bool isDefault = false);
