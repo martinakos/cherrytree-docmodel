@@ -40,7 +40,15 @@ The installer is not signed, so Windows may show a warning before it runs. Choos
 
 ### macOS
 
-There is no ready-made package for macOS.
+Download `CherryTree-DocModel-VERSION-macos-arm64.dmg`, open it and drag **CherryTree DocModel** to the **Applications** folder. It needs macOS 15 or later and a Mac with an Apple processor (M1 or later).
+
+The app is not signed with an Apple developer account, so macOS blocks it the first time:
+
+1. Open the app, and close the message that says it was not opened.
+2. Open **System Settings > Privacy & Security** and scroll down to the message about CherryTree DocModel.
+3. Choose **Open Anyway** and confirm with your password.
+
+To write LaTeX formulas, install [MacTeX](https://www.tug.org/mactex/) as well.
 
 ## Using it next to the original CherryTree
 
