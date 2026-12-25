@@ -10431,6 +10431,27 @@ void TestLightTableAndIconsApp::on_activate()
     EXPECT_DOUBLE_EQ(1.0, CtMiscUtil::get_icons_missing_scale());
 #endif
     pScreen->set_resolution(prevResolution);
+    std::function<Gtk::Widget*(Gtk::Widget*, GType)> f_find = [&f_find](Gtk::Widget* pWidget, const GType type)->Gtk::Widget*{
+        if (g_type_is_a(G_OBJECT_TYPE(pWidget->gobj()), type)) return pWidget;
+        if (auto pContainer = dynamic_cast<Gtk::Container*>(pWidget)) {
+            for (Gtk::Widget* pChild : pContainer->get_children()) {
+                if (Gtk::Widget* pFound = f_find(pChild, type)) return pFound;
+            }
+        }
+        return nullptr;
+    };
+    Gtk::Widget* pToolbar = f_find(pWin, GTK_TYPE_TOOLBAR);
+    ASSERT_TRUE(pToolbar);
+    for (const std::pair<double, int> scaleAndPixels : {std::make_pair(1.0, 32), std::make_pair(1.5, 48)}) {
+        pWin->set_toolbars_icon_size(4, scaleAndPixels.first);
+        GuiEventSimulator::process_pending_events();
+        Gtk::Widget* pImage = f_find(pToolbar, GTK_TYPE_IMAGE);
+        ASSERT_TRUE(pImage);
+        int minimum{0};
+        int natural{0};
+        pImage->get_preferred_height(minimum, natural);
+        EXPECT_EQ(scaleAndPixels.second, natural);
+    }
 
     pWin->force_exit() = true;
     remove_window(*pWin);
