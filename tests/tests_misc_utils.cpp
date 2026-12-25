@@ -66,6 +66,25 @@ TEST(MiscUtilsGroup, latex_error_from_log)
     ASSERT_EQ("", CtImageLatex::getErrorFromLog("This is pdfTeX\nOutput written on ./a.dvi (1 page, 668 bytes).\n"));
 }
 
+#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
+TEST(MiscUtilsGroup, getIconSizeScaled)
+{
+    auto f_pixels = [](const int size, const double scale){
+        int width{0};
+        int height{0};
+        EXPECT_TRUE(Gtk::IconSize::lookup(CtMiscUtil::getIconSizeScaled(size, scale), width, height));
+        EXPECT_EQ(width, height);
+        return width;
+    };
+    EXPECT_EQ(32, f_pixels(4, 1.0));
+    EXPECT_EQ(40, f_pixels(4, 1.25));
+    EXPECT_EQ(48, f_pixels(4, 1.5));
+    EXPECT_EQ(48, f_pixels(4, 1.5)); // already registered
+    EXPECT_EQ(56, f_pixels(4, 1.75));
+    EXPECT_EQ(24, f_pixels(1, 1.5));
+}
+#endif /* GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED) */
+
 TEST(MiscUtilsGroup, get_encoding)
 {
     auto _get_file_encoding = [](const std::string& inFilepath)->std::string{

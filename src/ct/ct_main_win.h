@@ -270,7 +270,11 @@ public:
         if (visible) _pScrolledWindowMenuBar->set_policy(Gtk::POLICY_NEVER, Gtk::POLICY_NEVER);
         else _pScrolledWindowMenuBar->set_policy(Gtk::POLICY_EXTERNAL, Gtk::POLICY_EXTERNAL);
     }
-    void set_toolbars_icon_size(int size)   { for (auto pToolbar: _pToolbars) pToolbar->property_icon_size() = CtMiscUtil::getIconSize(size); }
+    void set_toolbars_icon_size(int size, const double scale = CtMiscUtil::get_icons_missing_scale()) {
+        const Gtk::IconSize iconSize = CtMiscUtil::getIconSizeScaled(size, scale);
+        // not the property, that only accepts the built-in sizes
+        for (auto pToolbar: _pToolbars) pToolbar->set_icon_size(iconSize);
+    }
     #else
     void show_hide_toolbars(bool visible)   { for (auto pToolbar : _gtk4Toolbars) pToolbar->property_visible() = visible; }
     void show_hide_menubar(bool visible)    {

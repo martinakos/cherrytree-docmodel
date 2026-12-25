@@ -935,6 +935,8 @@ void CtMainWin::update_theme()
         css_str += "scrollbar slider { " + fmt::format("min-width: {0}px; min-height: {0}px;", _pCtConfig->scrollSliderMin) + " } ";
     }
     css_str += ".ct-table-header-cell { font-weight: bold; } ";
+    // the border colour is also the colour of the lines between the cells, almost white in the default theme
+    css_str += ".ct-table-light { border: 1px solid gray; } ";
     css_str += ".ct-table grid { background: #cccccc; border-style:solid; border-width: 1px; border-color: gray; } ";
     css_str += "toolbar { padding: 2px 2px 2px 2px; } ";
     css_str += "toolbar button { padding: 0px; } ";

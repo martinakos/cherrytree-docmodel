@@ -490,18 +490,7 @@ Gtk::Widget* CtPrefDlg::build_tab_theme()
 #endif
 
     auto f_removeConfigIconsAndCopyFrom = [](const char* folderName){
-        fs::path ConfigIcons_dst = fs::get_cherrytree_config_icons_dirpath();
-        if (fs::exists(ConfigIcons_dst)) {
-            fs::remove_all(ConfigIcons_dst);
-        }
-        if (folderName) {
-            g_mkdir(ConfigIcons_dst.c_str(), 0744);
-            fs::path InstalledIcons_src = fs::get_cherrytree_datadir() / CtConfig::ConfigIconsDirname / folderName;
-            for (const auto& filepath : fs::get_dir_entries(InstalledIcons_src)) {
-                fs::copy_file(filepath, ConfigIcons_dst / filepath.filename());
-            }
-        }
-        
+        fs::set_cherrytree_config_icons(folderName);
     #if GTKMM_MAJOR_VERSION >= 4
         // GTK4 icon theme reload happens automatically; no explicit rescan API.
     #else

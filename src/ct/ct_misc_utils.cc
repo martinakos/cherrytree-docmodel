@@ -228,6 +228,37 @@ Gtk::BuiltinIconSize CtMiscUtil::getIconSize(int size)
     }
 }
 
+#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
+double CtMiscUtil::get_icons_missing_scale()
+{
+#if defined(_WIN32)
+    // GTK enlarges the icons only in whole steps (100%, 200%), below 200% the scale is only in the resolution of the text
+    if (auto pScreen = Gdk::Screen::get_default()) {
+        const double scale = pScreen->get_resolution() / 96.0;
+        if (scale > 1.0) {
+            return scale;
+        }
+    }
+#endif /* _WIN32 */
+    return 1.0;
+}
+
+Gtk::IconSize CtMiscUtil::getIconSizeScaled(int size, const double scale)
+{
+    const Gtk::IconSize iconSize{getIconSize(size)};
+    int width{0};
+    int height{0};
+    if (scale <= 1.0 or not Gtk::IconSize::lookup(iconSize, width, height)) {
+        return iconSize;
+    }
+    width = static_cast<int>(std::lround(width * scale));
+    height = static_cast<int>(std::lround(height * scale));
+    const Glib::ustring name = fmt::format("ct-icon-{}x{}", width, height);
+    const Gtk::IconSize registered = Gtk::IconSize::from_name(name);
+    return registered != Gtk::IconSize{Gtk::ICON_SIZE_INVALID} ? registered : Gtk::IconSize::register_new(name, width, height);
+}
+#endif /* GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED) */
+
 void CtMiscUtil::set_widget_margins(Gtk::Widget& widget, int top, int bottom, int left, int right)
 {
     if (top >= 0) widget.set_margin_top(top);
