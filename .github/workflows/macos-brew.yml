@@ -1,7 +1,5 @@
 name: MacOS/Brew
 on:
-  push: # TEMPORARY
-    branches: [ci/windows-macos]
   workflow_dispatch:
   release:
     types: [published]

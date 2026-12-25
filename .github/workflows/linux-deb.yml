@@ -1,14 +1,11 @@
 name: Linux/Deb
 on:
-  push: # TEMPORARY
-    branches: [ci/windows-macos]
   workflow_dispatch:
   release:
     types: [published]
 
 jobs:
   build-deb:
-    if: ${{ !contains(github.event.head_commit.message, 'no Mac free') }} # TEMPORARY
     strategy:
       fail-fast: false
       matrix:

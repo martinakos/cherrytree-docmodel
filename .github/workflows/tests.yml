@@ -14,7 +14,6 @@ permissions:
 
 jobs:
   windows:
-    if: ${{ !contains(github.event.head_commit.message, 'no Mac free') }} # TEMPORARY
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:

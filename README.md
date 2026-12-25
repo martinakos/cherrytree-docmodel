@@ -33,7 +33,7 @@ CherryTree DocModel opens existing CherryTree documents. Use **Save As** first t
 
 ## Download
 
-Packages for Debian and Ubuntu (`.deb`), an AppImage for other Linux distributions and an installer for 64-bit Windows are on the [releases page](https://github.com/martinakos/cherrytree-docmodel/releases).
+Packages for Debian and Ubuntu (`.deb`), an AppImage for other Linux distributions, an installer for 64-bit Windows and an app for Macs with an Apple processor (macOS 15 or later) are on the [releases page](https://github.com/martinakos/cherrytree-docmodel/releases).
 
 ---
 
