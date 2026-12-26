@@ -11151,6 +11151,94 @@ static void _test_type_link_in_page(CtMainWin* pWin)
     while (pWin->get_command_bridge()->canUndo()) pWin->get_ct_actions()->requested_step_back();
 }
 
+// A link of the page stays a link when what was typed after it is undone, and comes back with redo
+static void _test_undo_after_link_in_page(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    CtTreeIter nodeE = pWin->get_tree_store().get_node_from_node_name("e");
+    ASSERT_TRUE(nodeE);
+    nodeE.set_node_name("CamelName");
+    auto restoreName = scope_guard([&nodeE](void*){ nodeE.set_node_name("e"); });
+
+    struct Case { std::string name; std::string typed; std::string page; };
+    const std::vector<Case> cases{
+        {"address",   "https://a.com ", "<https://a.com> "},
+        {"enter",     "https://a.com\n", "<https://a.com>\n"},
+        {"node name", "[[CamelName]] ", "<CamelName> "},
+        {"button",    "",               "<text>"},
+    };
+    for (const Case& testCase : cases) {
+        SCOPED_TRACE(testCase.name);
+        std::optional<NoDialogs> noDialogs;
+        if (not testCase.typed.empty()) noDialogs.emplace();
+        auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+        auto pTextView = &pWin->get_text_view().mm();
+        pTextView->grab_focus();
+        buffer->place_cursor(buffer->end());
+        GuiEventSimulator::simulate_text_typed(pTextView, "\n");
+        GuiEventSimulator::process_pending_events();
+        const std::string page = pageContent(pWin);
+
+        // what is in the page, and in the model, after a number of undo steps
+        auto f_model = [&, nodeId = nodeId, docModel = docModel]{
+            std::string content;
+            for (const auto& elem : docModel->getNodeById(nodeId)->getContent().getElements()) {
+                if (not elem.isTextSpan()) content += "\xEF\xBF\xBC";
+                else content += elem.textSpan.hasAttribute(CtConst::TAG_LINK) ? "<" + elem.textSpan.text.raw() + ">" : elem.textSpan.text.raw();
+            }
+            return content;
+        };
+        std::map<size_t, std::string> contents;
+        auto f_remember = [&]{
+            GuiEventSimulator::process_pending_events();
+            pBridge->endTextEditSession();
+            pBridge->beginTextEditSession(pWin->curr_tree_iter().get_node_id());
+            EXPECT_EQ(pageContent(pWin), f_model());
+            contents[pBridge->getUndoStackDescriptions().size()] = pageContent(pWin);
+        };
+        f_remember();
+        if (testCase.typed.empty()) {
+            GuiEventSimulator::simulate_text_typed(pTextView, "text");
+            f_remember();
+            Gtk::TextIter linkStart = pWin->curr_buffer()->end();
+            linkStart.backward_chars(4);
+            pWin->curr_buffer()->select_range(linkStart, pWin->curr_buffer()->end());
+            withDialogText("https://a.com", [&]{ pActions->apply_tag_link(); });
+            pWin->curr_buffer()->place_cursor(pWin->curr_buffer()->end());
+        }
+        else {
+            GuiEventSimulator::simulate_text_typed(pTextView, testCase.typed);
+        }
+        f_remember();
+        EXPECT_EQ(page + testCase.page, pageContent(pWin));
+        for (const char* word : {" one ", "two "}) {
+            GuiEventSimulator::simulate_text_typed(pTextView, word);
+            f_remember();
+        }
+        EXPECT_EQ(page + testCase.page + " one two ", pageContent(pWin));
+
+        const size_t firstSteps = contents.begin()->first;
+        const size_t lastSteps = contents.rbegin()->first;
+        ASSERT_GT(lastSteps, firstSteps + 2);
+        for (size_t steps = lastSteps; steps-- > firstSteps; ) {
+            pActions->requested_step_back();
+            GuiEventSimulator::process_pending_events();
+            ASSERT_EQ(steps, pBridge->getUndoStackDescriptions().size());
+            EXPECT_EQ(pageContent(pWin), f_model());
+            if (contents.count(steps)) { EXPECT_EQ(contents.at(steps), pageContent(pWin)) << "undo to " << steps; }
+        }
+        for (size_t steps = firstSteps + 1; steps <= lastSteps; ++steps) {
+            pActions->requested_step_ahead();
+            GuiEventSimulator::process_pending_events();
+            EXPECT_EQ(pageContent(pWin), f_model());
+            if (contents.count(steps)) { EXPECT_EQ(contents.at(steps), pageContent(pWin)) << "redo to " << steps; }
+        }
+        while (pBridge->canUndo()) pActions->requested_step_back();
+        GuiEventSimulator::process_pending_events();
+    }
+}
+
 template<class WIDGET> static void findChildren(Gtk::Widget* pWidget, std::vector<WIDGET*>& found)
 {
     if (auto pFound = dynamic_cast<WIDGET*>(pWidget)) found.push_back(pFound);
@@ -11375,7 +11463,7 @@ static void _test_replace_link_in_other_node(CtMainWin* pWin)
 
 TEST(CommandGuiSimulationTests, TypeLinks)
 {
-    runCellMenusTests({_test_type_link_in_cell, _test_type_link_in_page});
+    runCellMenusTests({_test_type_link_in_cell, _test_type_link_in_page, _test_undo_after_link_in_page});
 }
 
 TEST(CommandGuiSimulationTests, ReplaceInLinks)
