@@ -18,12 +18,19 @@
 #include <gtest/gtest.h>
 #include <gdk/gdkkeysyms.h>
 #include <glib/gstdio.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#undef None // of Xlib.h
+#endif
 #ifdef _WIN32
 #include <sys/utime.h>
 #include <process.h>
 #else
 #include <unistd.h>
 #include <utime.h>
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>
 #endif
 #include <random>
 #include <chrono>
@@ -11014,6 +11021,61 @@ TEST(CommandGuiSimulationTests, CellMenus)
     runCellMenusTests({_test_cell_menu_on_and_around_objects, _test_cell_menu_link, _test_cell_menu_open_file, _test_page_menu_link});
 }
 
+// The check of the files opened with another program runs every 500 ms: it ends with its window
+TEST(CommandGuiSimulationTests, CloseWindowAfterOpenFile)
+{
+#ifdef __GLIBC__
+    mallopt(M_PERTURB, 0xA5); // freed memory is overwritten, so that using it is noticed
+#endif
+    runCellMenusTests({_test_cell_menu_open_file});
+    const gint64 end = g_get_monotonic_time() + 1200*1000;
+    while (g_get_monotonic_time() < end) {
+        flush_gtk_events();
+        g_usleep(10000);
+    }
+#ifdef __GLIBC__
+    mallopt(M_PERTURB, 0);
+#endif
+}
+
+// The first cells of two tables, one after the other: each change is stored in its own cell
+static void _test_same_cell_of_two_tables(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    const RichCellTestSetup setup = prepareRichCellTest(pWin, "first");
+    std::vector<std::vector<CtCellContent>> otherData(1, std::vector<CtCellContent>(1));
+    otherData[0][0].textSpans.push_back(CtTextSpan{"second"});
+    pBridge->endWidgetEdit();
+    const int otherOffset = insertRichTableAtEnd(pWin, pBridge, otherData);
+    GuiEventSimulator::process_pending_events();
+    ASSERT_NE(setup.charOffset, otherOffset);
+    auto f_cell = [&](const int offset) { return richTableAt(pWin, offset)->getRichCell(0, 0); };
+    auto f_contents = [&]{ return cellContent(pWin, setup.nodeId, setup.charOffset) + "|" + cellContent(pWin, setup.nodeId, otherOffset); };
+    ASSERT_EQ("first|second", f_contents());
+
+    pBridge->beginWidgetEdit(setup.nodeId, richTableAt(pWin, setup.charOffset), 0, 0);
+    EXPECT_EQ(f_cell(setup.charOffset), pBridge->getActiveRichCellPtr());
+    f_cell(setup.charOffset)->get_buffer()->insert(f_cell(setup.charOffset)->get_buffer()->end(), "1");
+    pBridge->beginWidgetEdit(setup.nodeId, richTableAt(pWin, otherOffset), 0, 0);
+    EXPECT_EQ(f_cell(otherOffset), pBridge->getActiveRichCellPtr());
+    f_cell(otherOffset)->get_buffer()->insert(f_cell(otherOffset)->get_buffer()->end(), "2");
+    pBridge->endWidgetEdit();
+    EXPECT_EQ("first1|second2", f_contents());
+    pActions->requested_step_back();
+    GuiEventSimulator::process_pending_events();
+    EXPECT_EQ("first1|second", f_contents());
+    pActions->requested_step_back();
+    GuiEventSimulator::process_pending_events();
+    EXPECT_EQ("first|second", f_contents());
+    cleanupRichCellTest(pWin);
+}
+
+TEST(CommandGuiSimulationTests, SameCellOfTwoTables)
+{
+    runCellMenusTests({_test_same_cell_of_two_tables});
+}
+
 TEST(CommandGuiSimulationTests, CellMenuObjectActions)
 {
     runCellMenusTests({_test_cell_menu_object_actions});
@@ -11151,6 +11213,73 @@ static void _test_type_link_in_page(CtMainWin* pWin)
     while (pWin->get_command_bridge()->canUndo()) pWin->get_ct_actions()->requested_step_back();
 }
 
+// The same as pageContent(), of the open node in the document model
+static std::string modelContent(CtMainWin* pWin)
+{
+    std::string content;
+    const gint64 nodeId = pWin->curr_tree_iter().get_node_id();
+    for (const auto& elem : pWin->get_command_bridge()->getDocumentModel()->getNodeById(nodeId)->getContent().getElements()) {
+        if (not elem.isTextSpan()) content += "\xEF\xBF\xBC";
+        else content += elem.textSpan.hasAttribute(CtConst::TAG_LINK) ? "<" + elem.textSpan.text.raw() + ">" : elem.textSpan.text.raw();
+    }
+    return content;
+}
+
+// A link made in the page, and then text added or deleted before it and in it, all in one undo step
+static void _test_link_moved_in_same_step(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    struct Case { std::string name; std::string page; std::function<void(Glib::RefPtr<Gtk::TextBuffer>)> f_change; };
+    auto f_at = [](Glib::RefPtr<Gtk::TextBuffer> pBuffer, const int offset) { return pBuffer->get_iter_at_offset(offset); };
+    const std::vector<Case> cases{ // the link is on "link" in "hello link end"
+        {"nothing",             "hello <link> end",     [&](Glib::RefPtr<Gtk::TextBuffer>) {}},
+        {"added before",        "so hello <link> end",  [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->insert(pBuffer->begin(), "so "); }},
+        {"added right before",  "hello +<link> end",    [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->insert(f_at(pBuffer, 6), "+"); }},
+        {"added right after",   "hello <link>+ end",    [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->insert(f_at(pBuffer, 10), "+"); }},
+        {"added inside",        "hello <li++nk> end",   [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->insert(f_at(pBuffer, 8), "++"); }},
+        {"added after",         "hello <link> end+",    [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->insert(pBuffer->end(), "+"); }},
+        {"deleted before",      "lo <link> end",        [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->erase(f_at(pBuffer, 0), f_at(pBuffer, 3)); }},
+        {"deleted its start",   "hell<nk> end",         [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->erase(f_at(pBuffer, 4), f_at(pBuffer, 8)); }},
+        {"deleted its end",     "hello <li>nd",         [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->erase(f_at(pBuffer, 8), f_at(pBuffer, 12)); }},
+        {"deleted all of it",   "hello  end",           [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) { pBuffer->erase(f_at(pBuffer, 6), f_at(pBuffer, 10)); }},
+        {"several",             "so +<link> end",       [&](Glib::RefPtr<Gtk::TextBuffer> pBuffer) {
+            pBuffer->erase(f_at(pBuffer, 0), f_at(pBuffer, 6));
+            pBuffer->insert(f_at(pBuffer, 0), "so ");
+            pBuffer->insert(f_at(pBuffer, 3), "+");
+        }},
+    };
+    for (const Case& testCase : cases) {
+        SCOPED_TRACE(testCase.name);
+        auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+        pBridge->beginTextEditSession(nodeId);
+        buffer->insert(buffer->end(), " link end");
+        pBridge->endTextEditSession();
+        ASSERT_EQ("hello link end", pageContent(pWin));
+        const size_t stepsBefore = pBridge->getUndoStackDescriptions().size();
+
+        pBridge->beginTextEditSession(nodeId);
+        const std::string tagName = pWin->get_text_tag_name_exist_or_create(CtConst::TAG_LINK, "webs https://a.com");
+        buffer->apply_tag_by_name(tagName, f_at(buffer, 6), f_at(buffer, 10));
+        testCase.f_change(buffer);
+        pBridge->endTextEditSession();
+        EXPECT_EQ(testCase.page, pageContent(pWin));
+        EXPECT_EQ(testCase.page, modelContent(pWin));
+        ASSERT_EQ(stepsBefore + 1, pBridge->getUndoStackDescriptions().size());
+
+        pActions->requested_step_back();
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ("hello link end", pageContent(pWin));
+        EXPECT_EQ("hello link end", modelContent(pWin));
+        pActions->requested_step_ahead();
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ(testCase.page, pageContent(pWin));
+        EXPECT_EQ(testCase.page, modelContent(pWin));
+        while (pBridge->canUndo()) pActions->requested_step_back();
+        GuiEventSimulator::process_pending_events();
+    }
+}
+
 // A link of the page stays a link when what was typed after it is undone, and comes back with redo
 static void _test_undo_after_link_in_page(CtMainWin* pWin)
 {
@@ -11181,14 +11310,7 @@ static void _test_undo_after_link_in_page(CtMainWin* pWin)
         const std::string page = pageContent(pWin);
 
         // what is in the page, and in the model, after a number of undo steps
-        auto f_model = [&, nodeId = nodeId, docModel = docModel]{
-            std::string content;
-            for (const auto& elem : docModel->getNodeById(nodeId)->getContent().getElements()) {
-                if (not elem.isTextSpan()) content += "\xEF\xBF\xBC";
-                else content += elem.textSpan.hasAttribute(CtConst::TAG_LINK) ? "<" + elem.textSpan.text.raw() + ">" : elem.textSpan.text.raw();
-            }
-            return content;
-        };
+        auto f_model = [pWin]{ return modelContent(pWin); };
         std::map<size_t, std::string> contents;
         auto f_remember = [&]{
             GuiEventSimulator::process_pending_events();
@@ -11463,7 +11585,7 @@ static void _test_replace_link_in_other_node(CtMainWin* pWin)
 
 TEST(CommandGuiSimulationTests, TypeLinks)
 {
-    runCellMenusTests({_test_type_link_in_cell, _test_type_link_in_page, _test_undo_after_link_in_page});
+    runCellMenusTests({_test_type_link_in_cell, _test_type_link_in_page, _test_undo_after_link_in_page, _test_link_moved_in_same_step});
 }
 
 TEST(CommandGuiSimulationTests, ReplaceInLinks)
@@ -11597,8 +11719,10 @@ static void _test_paste_image_keeps_pixels(CtMainWin* pWin)
     for (const bool inCell : {false, true}) {
         SCOPED_TRACE(inCell ? "cell" : "page");
         Gtk::TextView* pTextView{nullptr};
+        int tableOffset{0};
         if (inCell) {
             const RichCellTestSetup setup = prepareRichCellTest(pWin, "text");
+            tableOffset = setup.charOffset;
             pTextView = &setup.pTable->getRichCell(0, 0)->get_text_view().mm();
         }
         else {
@@ -11623,6 +11747,13 @@ static void _test_paste_image_keeps_pixels(CtMainWin* pWin)
         pActions->requested_step_ahead();
         GuiEventSimulator::process_pending_events();
         EXPECT_EQ(expected, pastedImage(pWin, inCell));
+        // the HTML of a copy tells the size to show
+        CtTableRich* pTable = inCell ? richTableAt(pWin, tableOffset) : nullptr;
+        ASSERT_EQ(inCell, pTable != nullptr);
+        const Glib::ustring html = inCell ?
+            CtExport2Html{pWin}.table_export_to_html(pTable) :
+            CtExport2Html{pWin}.selection_export_to_html(pWin->curr_buffer(), pWin->curr_buffer()->begin(), pWin->curr_buffer()->end(), CtConst::RICH_TEXT_ID);
+        EXPECT_TRUE(html.raw().find("\" width=\"30\" height=\"20\" />") != std::string::npos) << html;
 #ifndef _WIN32
         // another program gets all the pixels
         std::list<CtAnchoredWidget*> widgets = pWin->curr_tree_iter().get_anchored_widgets_fast();
@@ -11751,7 +11882,90 @@ static void _test_image_pixbuf_for_screen(CtMainWin*)
     EXPECT_FALSE(CtImage::get_pixbuf_for_screen(Glib::RefPtr<Gdk::Pixbuf>{}, 10, 10, 2));
 }
 
+// Without an answer of GNOME for the monitor of the window, the scale of captures is the one of GTK
+static void _test_capture_scale_without_gnome(CtMainWin* pWin)
+{
+#ifdef GDK_WINDOWING_X11
+    if (not GDK_IS_X11_DISPLAY(gdk_display_get_default())) return;
+    Gtk::TextView& textView = pWin->get_text_view().mm();
+    const char* pBefore = g_getenv("WAYLAND_DISPLAY");
+    const std::optional<std::string> before = pBefore ? std::make_optional<std::string>(pBefore) : std::nullopt;
+    for (const char* pWaylandDisplay : {"", "wayland-test"}) {
+        g_setenv("WAYLAND_DISPLAY", pWaylandDisplay, true/*overwrite*/);
+        for (const int windowScale : {1, 2}) {
+            gdk_x11_display_set_window_scale(gdk_display_get_default(), windowScale);
+            EXPECT_EQ(static_cast<double>(windowScale), CtMiscUtil::get_screen_capture_scale(textView)) << "'" << pWaylandDisplay << "'";
+        }
+    }
+    gdk_x11_display_set_window_scale(gdk_display_get_default(), 1);
+    if (before) g_setenv("WAYLAND_DISPLAY", before->c_str(), true/*overwrite*/);
+    else g_unsetenv("WAYLAND_DISPLAY");
+    GuiEventSimulator::process_pending_events();
+#else
+    (void)pWin;
+#endif
+}
+
+// A capture is drawn with all its pixels at a scale of 200%, also when the scale changes while it is shown
+static void _test_draw_image_at_window_scale(CtMainWin* pWin)
+{
+#ifdef GDK_WINDOWING_X11
+    GdkDisplay* pDisplay = gdk_display_get_default();
+    if (not GDK_IS_X11_DISPLAY(pDisplay)) return;
+    // stripes of one pixel: they turn grey when the image is made smaller
+    auto rImage = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false, 8, 80, 40);
+    rImage->fill(0xFFFFFFFF);
+    for (int x = 0; x < 80; x += 2) Gdk::Pixbuf::create_subpixbuf(rImage, x, 0, 1, 40)->fill(0x000000FF);
+    prepareFormatTestNode(pWin);
+    pWin->get_ct_actions()->image_insert_png(pWin->curr_buffer()->end(), rImage, "", "", 40, 20);
+    GuiEventSimulator::process_pending_events();
+    auto pImagePng = dynamic_cast<CtImagePng*>(pWin->curr_tree_iter().get_anchored_widgets_fast().back());
+    ASSERT_TRUE(pImagePng);
+    std::vector<Gtk::Image*> images;
+    findChildren(pImagePng, images);
+    ASSERT_EQ(1u, images.size());
+
+    // "WxH units, black, white" of the first two pixels that are drawn
+    auto f_drawn = [&]()->std::string {
+        const int scale = images.front()->get_scale_factor();
+        const int width = images.front()->get_allocated_width();
+        const int height = images.front()->get_allocated_height();
+        cairo_surface_t* pSurface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width * scale, height * scale);
+        cairo_surface_set_device_scale(pSurface, scale, scale);
+        cairo_t* pCairo = cairo_create(pSurface);
+        gtk_widget_draw(GTK_WIDGET(images.front()->gobj()), pCairo);
+        cairo_destroy(pCairo);
+        cairo_surface_flush(pSurface);
+        const guint32* pPixels = reinterpret_cast<const guint32*>(cairo_image_surface_get_data(pSurface) + 10 * cairo_image_surface_get_stride(pSurface));
+        auto f_colour = [](const guint32 pixel) {
+            const guint32 green = (pixel >> 8) & 0xFF;
+            return green < 20 ? "black" : green > 235 ? "white" : "grey";
+        };
+        const std::string drawn = std::to_string(width) + "x" + std::to_string(height) + " " + f_colour(pPixels[10]) + " " + f_colour(pPixels[11]);
+        cairo_surface_destroy(pSurface);
+        return drawn;
+    };
+    auto f_set_scale = [&](const int windowScale) {
+        gdk_x11_display_set_window_scale(pDisplay, windowScale);
+        const gint64 end = g_get_monotonic_time() + 400*1000; // the sizes are set again with the next frame
+        while (g_get_monotonic_time() < end) {
+            GuiEventSimulator::process_pending_events();
+            g_usleep(5000);
+        }
+    };
+    EXPECT_EQ("40x20 grey grey", f_drawn());
+    f_set_scale(2);
+    EXPECT_EQ("40x20 black white", f_drawn());
+    f_set_scale(1);
+    EXPECT_EQ("40x20 grey grey", f_drawn());
+    cleanupRichCellTest(pWin);
+#else
+    (void)pWin;
+#endif
+}
+
 TEST(CommandGuiSimulationTests, PasteImagePixels)
 {
-    runCellMenusTests({_test_image_pixbuf_for_screen, _test_paste_image_keeps_pixels, _test_image_dialog_changes_full_image});
+    runCellMenusTests({_test_image_pixbuf_for_screen, _test_paste_image_keeps_pixels, _test_image_dialog_changes_full_image,
+                       _test_capture_scale_without_gnome, _test_draw_image_at_window_scale});
 }
