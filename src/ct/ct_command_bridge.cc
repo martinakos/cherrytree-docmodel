@@ -915,6 +915,11 @@ void CtCommandBridge::beginWidgetEdit(gint64 nodeId, CtAnchoredWidget* widget, i
         endWidgetEdit();
     }
 
+    // The same row and column of another table is another cell
+    if (_widgetEditNodeId != 0 && _widgetEditRow >= 0 && widget && widget->getOffset() != _widgetEditCharOffset) {
+        endWidgetEdit();
+    }
+
     // Already tracking this node.
     // For table delta path: if the cell changed, flush the old cell and re-capture.
     // (The XML path captured the whole node so cell changes didn't matter, but the

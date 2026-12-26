@@ -17,6 +17,14 @@
 #include "ct_export2txt.h"
 #include <gtest/gtest.h>
 #include <gdk/gdkkeysyms.h>
+#include <glib/gstdio.h>
+#ifdef _WIN32
+#include <sys/utime.h>
+#include <process.h>
+#else
+#include <unistd.h>
+#include <utime.h>
+#endif
 #include <random>
 #include <chrono>
 #include <algorithm>
@@ -10467,4 +10475,546 @@ TEST(CommandGuiSimulationTests, LightTableAndIcons)
     g_strfreev(pp_args);
     ASSERT_EQ(0, ret_val);
     flush_gtk_events();
+}
+
+// ─── Right-click menus in a rich table cell ───────────────────────────────────
+
+class TestCellMenusApp : public CtApp {
+public:
+    TestCellMenusApp(const std::vector<void (*)(CtMainWin*)>& tests)
+     : CtApp{"_test_gui_cell_menus", Gio::APPLICATION_NON_UNIQUE}
+     , _tests{tests}
+    { _no_gui = true; }
+private:
+    void on_activate() final;
+    const std::vector<void (*)(CtMainWin*)> _tests;
+};
+
+// Sends mouse events to the GDK window under a point, as the display server does
+class CellMouse
+{
+public:
+    CellMouse(CtMainWin* pWin) : _pWin{pWin} {}
+
+    // Right click on a point of a widget. Returns the menu that opens: "Image", "Anchor", "Latex", "EmbFile",
+    // "Cell", or "Link" for the menu of a cell with the entries of a link. Empty: no menu.
+    std::string menu_at(Gtk::Widget& widget, CtTextView& cellView, const int x, const int y)
+    {
+        std::string opened;
+        std::vector<sigc::connection> connections;
+        const std::vector<std::pair<std::string, CtMenu::POPUP_MENU_TYPE>> objectMenus{
+            {"Image", CtMenu::POPUP_MENU_TYPE::Image}, {"Anchor", CtMenu::POPUP_MENU_TYPE::Anchor},
+            {"Latex", CtMenu::POPUP_MENU_TYPE::Latex}, {"EmbFile", CtMenu::POPUP_MENU_TYPE::EmbFile}};
+        for (const auto& objectMenu : objectMenus) {
+            Gtk::Menu* pMenu = _pWin->get_ct_menu().get_popup_menu(objectMenu.second);
+            const std::string name = objectMenu.first;
+            connections.push_back(pMenu->signal_show().connect([&opened, name]{ opened += name; }));
+        }
+        Gtk::Menu* pCellMenu{nullptr};
+        connections.push_back(cellView.mm().signal_populate_popup().connect([&](Gtk::Menu* pMenu){
+            pCellMenu = pMenu;
+            std::set<std::string> entries;
+            for (Gtk::Widget* pChild : pMenu->get_children()) {
+                auto pMenuItem = dynamic_cast<Gtk::MenuItem*>(pChild);
+                if (pMenuItem and pMenuItem->get_child()) entries.insert(pMenuItem->get_child()->get_name());
+            }
+            EXPECT_TRUE(entries.count("table_edit_properties"));
+            size_t numLinkEntries{0};
+            for (const char* entry : {"apply_tag_link", "link_cut", "link_copy", "link_dismiss", "link_delete"}) {
+                numLinkEntries += entries.count(entry);
+            }
+            EXPECT_TRUE(0 == numLinkEntries or 5 == numLinkEntries) << numLinkEntries;
+            opened += numLinkEntries ? "Link" : "Cell";
+        }));
+
+        int xWin{0};
+        int yWin{0};
+        EXPECT_TRUE(widget.translate_coordinates(*_pWin, x, y, xWin, yWin));
+        _send(GDK_MOTION_NOTIFY, xWin, yWin);
+        _send(GDK_BUTTON_PRESS, xWin, yWin);
+        _send(GDK_BUTTON_RELEASE, xWin, yWin);
+        // the menu of a text opens when the clipboard has answered
+        const gint64 deadline = g_get_monotonic_time() + 3*G_USEC_PER_SEC;
+        while (opened.empty() and g_get_monotonic_time() < deadline) {
+            GuiEventSimulator::process_pending_events();
+            g_usleep(1000);
+        }
+
+        for (auto& connection : connections) connection.disconnect();
+        if (pCellMenu) pCellMenu->popdown();
+        for (const auto& objectMenu : objectMenus) _pWin->get_ct_menu().get_popup_menu(objectMenu.second)->popdown();
+        GuiEventSimulator::process_pending_events();
+        return opened;
+    }
+
+    std::string menu_at_char(CtTextView& cellView, const int offset)
+    {
+        Gdk::Rectangle rect;
+        cellView.mm().get_iter_location(cellView.get_buffer()->get_iter_at_offset(offset), rect);
+        int x{0};
+        int y{0};
+        cellView.mm().buffer_to_window_coords(Gtk::TEXT_WINDOW_WIDGET, rect.get_x() + rect.get_width()/2,
+                                              rect.get_y() + rect.get_height()/2, x, y);
+        return menu_at(cellView.mm(), cellView, x, y);
+    }
+
+private:
+    void _send(const GdkEventType type, int x, int y)
+    {
+        GdkWindow* pGdkWindow = gtk_widget_get_window(GTK_WIDGET(_pWin->gobj()));
+        int xOrigin{0};
+        int yOrigin{0};
+        gdk_window_get_origin(pGdkWindow, &xOrigin, &yOrigin);
+        const int xRoot = xOrigin + x;
+        const int yRoot = yOrigin + y;
+        for (bool found{true}; found; ) {
+            found = false;
+            for (GList* pItem = gdk_window_peek_children(pGdkWindow); pItem; pItem = pItem->next) { // top to bottom
+                auto pChild = static_cast<GdkWindow*>(pItem->data);
+                int xChild{0};
+                int yChild{0};
+                gdk_window_get_position(pChild, &xChild, &yChild);
+                if (not gdk_window_is_visible(pChild) or gdk_window_get_pass_through(pChild) or
+                    x < xChild or y < yChild or
+                    x >= xChild + gdk_window_get_width(pChild) or y >= yChild + gdk_window_get_height(pChild)) continue;
+                x -= xChild;
+                y -= yChild;
+                pGdkWindow = pChild;
+                found = true;
+                break;
+            }
+        }
+        GdkEvent* pEvent = gdk_event_new(type);
+        pEvent->any.window = GDK_WINDOW(g_object_ref(pGdkWindow));
+        if (GDK_MOTION_NOTIFY == type) {
+            pEvent->motion.x = x;
+            pEvent->motion.y = y;
+            pEvent->motion.x_root = xRoot;
+            pEvent->motion.y_root = yRoot;
+        }
+        else {
+            pEvent->button.x = x;
+            pEvent->button.y = y;
+            pEvent->button.x_root = xRoot;
+            pEvent->button.y_root = yRoot;
+            pEvent->button.button = 3;
+        }
+        GdkDevice* pPointer = gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default()));
+        gdk_event_set_device(pEvent, pPointer);
+        gdk_event_set_source_device(pEvent, pPointer);
+        gtk_main_do_event(pEvent);
+        gdk_event_free(pEvent);
+    }
+
+    CtMainWin* _pWin;
+};
+
+static const std::vector<std::string> cellObjectKinds{"Image", "Anchor", "Latex", "EmbFile"};
+
+static CtAnchoredWidget* newCellObject(CtMainWin* pWin, const std::string& kind, const int offset)
+{
+    if (kind == "Image") {
+        auto rPixbuf = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false/*has_alpha*/, 8, 40, 30);
+        rPixbuf->fill(0x3366ccff);
+        return new CtImagePng{pWin, rPixbuf, "webs https://example.com", offset, ""};
+    }
+    if (kind == "Anchor") return new CtImageAnchor{pWin, "place", CtAnchorExpCollState::None, offset, ""};
+    if (kind == "Latex") return new CtImageLatex{pWin, CtImageLatex::LatexTextDefault, offset, "", CtImageEmbFile::get_next_unique_id()};
+    return new CtImageEmbFile{pWin, "file.txt", "file content", std::time(nullptr), offset, "",
+                              CtImageEmbFile::get_next_unique_id(), fs::path{}};
+}
+
+// A page with a 1x1 rich table that has the text "ab cd" and an object after "ab"; no cell is in use
+struct CellObjectSetup
+{
+    CtTableRich* pTable{nullptr};
+    CtAnchoredWidget* pObject{nullptr};
+    gint64 nodeId{0};
+    int charOffset{0};
+};
+
+static CellObjectSetup prepareCellObject(CtMainWin* pWin, const std::string& kind)
+{
+    auto pBridge = pWin->get_command_bridge();
+    pWin->get_text_view().mm().grab_focus();
+    const RichCellTestSetup setup = prepareRichCellTest(pWin, "ab cd");
+    pBridge->cancelRichCellSession();
+    CtAnchoredWidget* pObject = newCellObject(pWin, kind, 2);
+    pObject->insertInTextBuffer(setup.cellBuf);
+    setup.pTable->getRichCell(0, 0)->addEmbeddedWidget(pObject);
+    pObject->show_all();
+    pBridge->commitRichCellFormatChange("Insert object");
+    pBridge->endWidgetEdit();
+    for (const bool isScroll : {false, true}) {
+        if (isScroll) {
+            Gtk::TextIter tableIter = pWin->curr_buffer()->get_iter_at_offset(setup.charOffset);
+            pWin->get_text_view().mm().scroll_to(tableIter, 0.0, 0.0, 0.0);
+        }
+        // until the size and the position of the object do not change any more
+        std::vector<int> previous;
+        int numEqual{0};
+        const gint64 deadline = g_get_monotonic_time() + 3*G_USEC_PER_SEC;
+        while (numEqual < 5 and g_get_monotonic_time() < deadline) {
+            GuiEventSimulator::process_pending_events();
+            int x{0};
+            int y{0};
+            pObject->translate_coordinates(*pWin, 0, 0, x, y);
+            const std::vector<int> current{x, y, pObject->get_allocated_width(), pObject->get_allocated_height()};
+            numEqual = current == previous and current.at(2) > 1 ? numEqual + 1 : 0;
+            previous = current;
+            g_usleep(10000);
+        }
+    }
+    return {setup.pTable, pObject, setup.nodeId, setup.charOffset};
+}
+
+static CtTableRich* richTableAt(CtMainWin* pWin, const int charOffset)
+{
+    for (CtAnchoredWidget* pWidget : pWin->curr_tree_iter().get_anchored_widgets()) {
+        if (pWidget->getOffset() == charOffset) return dynamic_cast<CtTableRich*>(pWidget);
+    }
+    return nullptr;
+}
+
+// The content of the cell, with an object as its name in brackets: the same in the window and in the document model
+static std::string cellContent(CtMainWin* pWin, const gint64 nodeId, const int charOffset)
+{
+    auto f_describe = [](const CtCellContent& content){
+        std::string result;
+        for (const CtTextSpan& span : content.textSpans) {
+            result += span.attributes.count(CtConst::TAG_LINK) ? "<" + span.text.raw() + ">" : span.text.raw();
+        }
+        for (const CtWidgetDesc& desc : content.embeddedWidgets) {
+            result += " [";
+            switch (desc.type) {
+                case CtAnchWidgType::ImagePng: result += "Image " + desc.getLink(); break;
+                case CtAnchWidgType::ImageAnchor: result += "Anchor " + desc.getAnchorName(); break;
+                case CtAnchWidgType::ImageLatex: result += "Latex"; break;
+                case CtAnchWidgType::ImageEmbFile: result += "EmbFile " + desc.getFileName(); break;
+                default: result += "?"; break;
+            }
+            result += "]";
+        }
+        return result;
+    };
+    CtTableRich* pTable = richTableAt(pWin, charOffset);
+    if (not pTable) return "no table";
+    const std::string inWindow = f_describe(pTable->getRichCell(0, 0)->extractContent());
+    const CtWidgetDesc desc = pWin->get_command_bridge()->getDocumentModel()->getNodeById(nodeId)->getContent().getWidgetDescAt(charOffset);
+    const std::string inModel = desc.richTableData.empty() ? "nothing" : f_describe(desc.richTableData.at(0).at(0));
+    return inWindow == inModel ? inWindow : inWindow + " but in the model " + inModel;
+}
+
+// The menu of the object opens on the object, and the menu of the cell around it
+static void _test_cell_menu_on_and_around_objects(CtMainWin* pWin)
+{
+    CellMouse mouse{pWin};
+    for (const std::string& kind : cellObjectKinds) {
+        SCOPED_TRACE(kind);
+        const CellObjectSetup setup = prepareCellObject(pWin, kind);
+        CtTextView& cellView = setup.pTable->getRichCell(0, 0)->get_text_view();
+        const int width = setup.pObject->get_allocated_width();
+        const int height = setup.pObject->get_allocated_height();
+        ASSERT_GT(width, 4);
+        ASSERT_GT(height, 4);
+        ASSERT_LT(width, cellView.mm().get_allocated_width());
+
+        // the first right click, when no cell is in use
+        EXPECT_EQ(kind, mouse.menu_at(*setup.pObject, cellView, width/2, height/2));
+        // the corners
+        for (const int x : {1, width - 2}) {
+            for (const int y : {1, height - 2}) {
+                EXPECT_EQ(kind, mouse.menu_at(*setup.pObject, cellView, x, y)) << x << "," << y;
+            }
+        }
+        // beside the object, and on the text
+        EXPECT_EQ("Cell", mouse.menu_at(*setup.pObject, cellView, -2, height/2));
+        EXPECT_EQ("Cell", mouse.menu_at(*setup.pObject, cellView, width + 1, height/2));
+        EXPECT_EQ("Cell", mouse.menu_at_char(cellView, 0));
+        EXPECT_EQ("Cell", mouse.menu_at_char(cellView, 4));
+        // and back on the object, now that the cell is in use
+        EXPECT_EQ(kind, mouse.menu_at(*setup.pObject, cellView, width/2, height/2));
+        cleanupRichCellTest(pWin);
+    }
+}
+
+// Run an action that opens a dialog with a text to write, and press OK
+static void withDialogText(const std::string& text, const std::function<void()>& f_action)
+{
+    std::function<Gtk::Entry*(Gtk::Widget*)> f_entry = [&f_entry](Gtk::Widget* pWidget)->Gtk::Entry*{
+        if (auto pEntry = dynamic_cast<Gtk::Entry*>(pWidget)) return pEntry;
+        if (auto pContainer = dynamic_cast<Gtk::Container*>(pWidget)) {
+            for (Gtk::Widget* pChild : pContainer->get_children()) {
+                if (Gtk::Entry* pEntry = f_entry(pChild)) return pEntry;
+            }
+        }
+        return nullptr;
+    };
+    bool isDone{false};
+    sigc::connection timer = Glib::signal_timeout().connect([&](){
+        for (Gtk::Window* pWindow : Gtk::Window::list_toplevels()) {
+            auto pDialog = dynamic_cast<Gtk::Dialog*>(pWindow);
+            if (isDone or not pDialog or not pDialog->get_visible()) continue;
+            Gtk::Entry* pEntry = f_entry(pDialog);
+            if (pEntry) pEntry->set_text(text);
+            isDone = pEntry;
+            pDialog->response(pEntry ? Gtk::RESPONSE_ACCEPT : Gtk::RESPONSE_REJECT);
+        }
+        return true;
+    }, 10);
+    f_action();
+    timer.disconnect();
+    EXPECT_TRUE(isDone) << "no dialog with a text";
+    GuiEventSimulator::process_pending_events();
+}
+
+// The entries of the menu of an object change that object, in the window and in the document model, as one undo step
+static void _test_cell_menu_object_actions(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    CellMouse mouse{pWin};
+
+    struct Case { std::string kind; std::string name; std::function<void()> action; std::string before; std::string after; };
+    const std::string image{"ab cd [Image webs https://example.com]"};
+    const std::string anchor{"ab cd [Anchor place]"};
+    const std::string latex{"ab cd [Latex]"};
+    const std::string file{"ab cd [EmbFile file.txt]"};
+    const std::vector<Case> cases{
+        {"Image",   "cut",     [&]{ pActions->image_cut(); },          image, "ab cd"},
+        {"Image",   "copy",    [&]{ pActions->image_copy(); },         image, image},
+        {"Image",   "delete",  [&]{ pActions->image_delete(); },       image, "ab cd"},
+        {"Image",   "dismiss", [&]{ pActions->image_link_dismiss(); }, image, "ab cd [Image ]"},
+        {"Image",   "link",    [&]{ withDialogText("https://changed.com", [&]{ pActions->image_link_edit(); }); },
+                                                                       image, "ab cd [Image webs https://changed.com]"},
+        {"Anchor",  "cut",     [&]{ pActions->anchor_cut(); },         anchor, "ab cd"},
+        {"Anchor",  "copy",    [&]{ pActions->anchor_copy(); },        anchor, anchor},
+        {"Anchor",  "delete",  [&]{ pActions->anchor_delete(); },      anchor, "ab cd"},
+        {"Anchor",  "edit",    [&]{ withDialogText("changed", [&]{ pActions->anchor_edit(); }); },
+                                                                       anchor, "ab cd [Anchor changed]"},
+        {"Latex",   "cut",     [&]{ pActions->latex_cut(); },          latex, "ab cd"},
+        {"Latex",   "copy",    [&]{ pActions->latex_copy(); },         latex, latex},
+        {"Latex",   "delete",  [&]{ pActions->latex_delete(); },       latex, "ab cd"},
+        {"EmbFile", "cut",     [&]{ pActions->embfile_cut(); },        file, "ab cd"},
+        {"EmbFile", "copy",    [&]{ pActions->embfile_copy(); },       file, file},
+        {"EmbFile", "delete",  [&]{ pActions->embfile_delete(); },     file, "ab cd"},
+        {"EmbFile", "rename",  [&]{ withDialogText("changed.txt", [&]{ pActions->embfile_rename(); }); },
+                                                                       file, "ab cd [EmbFile changed.txt]"},
+    };
+    for (const Case& testCase : cases) {
+        for (const bool otherCellInUse : {false, true}) {
+            SCOPED_TRACE(testCase.kind + " " + testCase.name + (otherCellInUse ? ", with a cell of another table in use" : ""));
+            const CellObjectSetup setup = prepareCellObject(pWin, testCase.kind);
+            int otherOffset{-1};
+            if (otherCellInUse) {
+                // the same row and column of another table
+                std::vector<std::vector<CtCellContent>> otherData(1, std::vector<CtCellContent>(1));
+                otherData[0][0].textSpans.push_back(CtTextSpan{"other"});
+                otherOffset = insertRichTableAtEnd(pWin, pBridge, otherData);
+                CtTableRich* pOther = richTableAt(pWin, otherOffset);
+                ASSERT_TRUE(pOther);
+                pOther->getRichCell(0, 0)->get_text_view().mm().grab_focus();
+                GuiEventSimulator::process_pending_events();
+                ASSERT_TRUE(pBridge->isTrackingRichCell());
+            }
+            ASSERT_EQ(testCase.before, cellContent(pWin, setup.nodeId, setup.charOffset));
+            const Glib::ustring page = pWin->curr_buffer()->get_slice(pWin->curr_buffer()->begin(), pWin->curr_buffer()->end());
+            const size_t undoSteps = pBridge->getUndoStackDescriptions().size();
+            const bool isCopy = testCase.name == "copy";
+
+            CtTextView& cellView = setup.pTable->getRichCell(0, 0)->get_text_view();
+            ASSERT_EQ(testCase.kind, mouse.menu_at(*setup.pObject, cellView, setup.pObject->get_allocated_width()/2,
+                                                   setup.pObject->get_allocated_height()/2));
+            testCase.action();
+            GuiEventSimulator::process_pending_events();
+
+            EXPECT_EQ(testCase.after, cellContent(pWin, setup.nodeId, setup.charOffset));
+            EXPECT_EQ(page, pWin->curr_buffer()->get_slice(pWin->curr_buffer()->begin(), pWin->curr_buffer()->end()));
+            if (otherCellInUse) {
+                EXPECT_EQ("other", cellContent(pWin, setup.nodeId, otherOffset));
+            }
+            ASSERT_EQ(undoSteps + (isCopy ? 0 : 1), pBridge->getUndoStackDescriptions().size());
+            if (not isCopy) {
+                pActions->requested_step_back();
+                GuiEventSimulator::process_pending_events();
+                EXPECT_EQ(testCase.before, cellContent(pWin, setup.nodeId, setup.charOffset)) << "after undo";
+                pActions->requested_step_ahead();
+                GuiEventSimulator::process_pending_events();
+                EXPECT_EQ(testCase.after, cellContent(pWin, setup.nodeId, setup.charOffset)) << "after redo";
+            }
+            cleanupRichCellTest(pWin);
+        }
+    }
+}
+
+// Open a file embedded in a cell: what is then saved in it by the other program is stored in the cell
+static void _test_cell_menu_open_file(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    auto pConfig = pWin->get_ct_config();
+    const CellObjectSetup setup = prepareCellObject(pWin, "EmbFile");
+    CtTextView& cellView = setup.pTable->getRichCell(0, 0)->get_text_view();
+    CellMouse mouse{pWin};
+    ASSERT_EQ("EmbFile", mouse.menu_at(*setup.pObject, cellView, 3, 3));
+    const size_t undoSteps = pBridge->getUndoStackDescriptions().size();
+
+    pConfig->filelinkCustomOn = true;
+    pConfig->filelinkCustomAct = "cherrytree_test_no_such_program %s";
+    pActions->embfile_open();
+    pConfig->filelinkCustomOn = false;
+    const std::string fileName = std::to_string(setup.nodeId) + "-" +
+        std::to_string(static_cast<CtImageEmbFile*>(setup.pObject)->get_unique_id()) + "-" + std::to_string(getpid()) + "-file.txt";
+    const fs::path filePath = pWin->get_ct_tmp()->getHiddenFilePath(fileName);
+    ASSERT_EQ("file content", Glib::file_get_contents(filePath.string()));
+
+    // the other program saves the file, one minute later
+    ASSERT_TRUE(g_file_set_contents(filePath.c_str(), "changed", -1, nullptr));
+    struct utimbuf times{};
+    times.actime = times.modtime = std::time(nullptr) + 60;
+    ASSERT_EQ(0, g_utime(filePath.c_str(), &times));
+
+    auto f_contents = [&](){
+        const CtWidgetDesc desc = pBridge->getDocumentModel()->getNodeById(setup.nodeId)->getContent().getWidgetDescAt(setup.charOffset);
+        const std::string inModel = Glib::Base64::decode(desc.richTableData.at(0).at(0).embeddedWidgets.front().getContent());
+        auto pCell = richTableAt(pWin, setup.charOffset)->getRichCell(0, 0);
+        const std::string inWindow = static_cast<CtImageEmbFile*>(pCell->getEmbeddedWidgets().front())->get_raw_blob();
+        return inModel == inWindow ? inWindow : inWindow + " but in the model " + inModel;
+    };
+    const gint64 deadline = g_get_monotonic_time() + 5*G_USEC_PER_SEC;
+    while (f_contents() != "changed" and g_get_monotonic_time() < deadline) {
+        GuiEventSimulator::process_pending_events();
+        g_usleep(10000);
+    }
+    EXPECT_EQ("changed", f_contents());
+    ASSERT_EQ(undoSteps + 1, pBridge->getUndoStackDescriptions().size());
+    pActions->requested_step_back();
+    GuiEventSimulator::process_pending_events();
+    EXPECT_EQ("file content", f_contents());
+    cleanupRichCellTest(pWin);
+}
+
+// A link in a cell has the entries of a link of the page, and they work on the link of the cell;
+// an object after the link stays in the cell
+static void _test_cell_menu_link(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    CellMouse mouse{pWin};
+    const Glib::ustring linkProp = CtConst::LINK_TYPE_WEBS + CtConst::CHAR_SPACE + "https://example.com";
+
+    struct Case { std::string name; std::function<void()> action; std::string after; };
+    const std::string before{"<ab> cd [Anchor place]"};
+    const std::vector<Case> cases{
+        {"copy",    [&]{ pActions->link_copy(); },    before},
+        {"cut",     [&]{ pActions->link_cut(); },     " cd [Anchor place]"},
+        {"dismiss", [&]{ pActions->link_dismiss(); }, "ab cd [Anchor place]"},
+        {"delete",  [&]{ pActions->link_delete(); },  " cd [Anchor place]"},
+        {"edit",    [&]{ withDialogText("https://changed.com", [&]{ pActions->apply_tag_link(); }); }, before},
+    };
+    for (const Case& testCase : cases) {
+        SCOPED_TRACE(testCase.name);
+        const CellObjectSetup setup = prepareCellObject(pWin, "Anchor");
+        CtTextView& cellView = setup.pTable->getRichCell(0, 0)->get_text_view();
+        cellView.mm().grab_focus();
+        ASSERT_TRUE(pBridge->isTrackingRichCell());
+        auto pCellBuffer = cellView.get_buffer();
+        pActions->apply_tag(CtConst::TAG_LINK, linkProp, pCellBuffer->begin(), pCellBuffer->get_iter_at_offset(2), pCellBuffer);
+        pBridge->commitRichCellFormatChange("Insert link");
+        pCellBuffer->place_cursor(pCellBuffer->end());
+        pWin->get_text_view().mm().grab_focus();
+        GuiEventSimulator::process_pending_events();
+        ASSERT_FALSE(pBridge->isTrackingRichCell());
+        ASSERT_EQ(before, cellContent(pWin, setup.nodeId, setup.charOffset));
+        const Glib::ustring page = pWin->curr_buffer()->get_slice(pWin->curr_buffer()->begin(), pWin->curr_buffer()->end());
+        const size_t undoSteps = pBridge->getUndoStackDescriptions().size();
+
+        EXPECT_EQ("Cell", mouse.menu_at_char(cellView, 4));
+        EXPECT_EQ("Anchor", mouse.menu_at_char(cellView, 2));
+        EXPECT_EQ("Link", mouse.menu_at_char(cellView, 0));
+        testCase.action();
+        GuiEventSimulator::process_pending_events();
+
+        EXPECT_EQ(testCase.after, cellContent(pWin, setup.nodeId, setup.charOffset));
+        EXPECT_EQ(page, pWin->curr_buffer()->get_slice(pWin->curr_buffer()->begin(), pWin->curr_buffer()->end()));
+        if (testCase.name == "copy" or testCase.name == "cut") {
+            // a link alone is offered to other programs as its address, as from the page
+            EXPECT_STREQ("https://example.com", Gtk::Clipboard::get()->wait_for_text().c_str());
+        }
+        if (testCase.name == "edit") {
+            const std::string newLink = richTableAt(pWin, setup.charOffset)->getRichCell(0, 0)->extractContent().textSpans.front().attributes.at(CtConst::TAG_LINK);
+            EXPECT_EQ("webs https://changed.com", newLink);
+        }
+        ASSERT_EQ(undoSteps + (testCase.name == "copy" ? 0 : 1), pBridge->getUndoStackDescriptions().size());
+        if (testCase.name != "copy") {
+            pActions->requested_step_back();
+            GuiEventSimulator::process_pending_events();
+            EXPECT_EQ(before, cellContent(pWin, setup.nodeId, setup.charOffset)) << "after undo";
+            pActions->requested_step_ahead();
+            GuiEventSimulator::process_pending_events();
+            EXPECT_EQ(testCase.after, cellContent(pWin, setup.nodeId, setup.charOffset)) << "after redo";
+        }
+        cleanupRichCellTest(pWin);
+    }
+}
+
+// The link of a page has the menu of a link, and the text beside it the one of the text
+static void _test_page_menu_link(CtMainWin* pWin)
+{
+    auto [buffer, nodeId, docModel] = prepareFormatTestNode(pWin);
+    pWin->get_ct_actions()->apply_tag(CtConst::TAG_LINK, "webs https://example.com", buffer->begin(), buffer->get_iter_at_offset(3), buffer);
+    CtTextView& pageView = pWin->get_text_view();
+    auto f_hasLinkEntries = [&](const int offset){
+        Gdk::Rectangle rect;
+        pageView.mm().get_iter_location(pageView.get_buffer()->get_iter_at_offset(offset), rect);
+        pageView.cursor_and_tooltips_handler(rect.get_x() + rect.get_width()/2, rect.get_y() + rect.get_height()/2);
+        Gtk::Menu menu;
+        g_signal_emit_by_name(pageView.gobj(), "populate-popup", menu.gobj());
+        for (Gtk::Widget* pChild : menu.get_children()) {
+            auto pMenuItem = dynamic_cast<Gtk::MenuItem*>(pChild);
+            if (pMenuItem and pMenuItem->get_child() and pMenuItem->get_child()->get_name() == "link_dismiss") return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(f_hasLinkEntries(1));
+    EXPECT_FALSE(f_hasLinkEntries(4));
+    while (pWin->get_command_bridge()->canUndo()) pWin->get_ct_actions()->requested_step_back();
+}
+
+void TestCellMenusApp::on_activate()
+{
+    _on_startup();
+    auto _quitGuard = scope_guard([this](void*) { quit(); });
+    CtMainWin* pWin = _create_window(true/*start_hidden*/);
+    ASSERT_TRUE(pWin->file_open(fs::path(UT::unitTestsDataDir) / "test_документ.ctb", ""/*node*/, ""/*anchor*/, UT::testPassword));
+    pWin->resize(1000, 700);
+    pWin->show_all();
+    GuiEventSimulator::process_pending_events();
+
+    for (auto f_test : _tests) f_test(pWin);
+
+    pWin->force_exit() = true;
+    remove_window(*pWin);
+}
+
+static void runCellMenusTests(const std::vector<void (*)(CtMainWin*)>& tests)
+{
+    g_log_set_handler("Gtk", G_LOG_LEVEL_WARNING, +[](const gchar*, GLogLevelFlags, const gchar*, gpointer){}, nullptr);
+    TestCellMenusApp app{tests};
+    const std::vector<std::string> vecArgs{"cherrytree"};
+    gchar** pp_args = CtStrUtil::vector_to_array(vecArgs);
+    const int ret_val = app.run(vecArgs.size(), pp_args);
+    g_strfreev(pp_args);
+    ASSERT_EQ(0, ret_val);
+    flush_gtk_events();
+}
+
+TEST(CommandGuiSimulationTests, CellMenus)
+{
+    runCellMenusTests({_test_cell_menu_on_and_around_objects, _test_cell_menu_link, _test_cell_menu_open_file, _test_page_menu_link});
+}
+
+TEST(CommandGuiSimulationTests, CellMenuObjectActions)
+{
+    runCellMenusTests({_test_cell_menu_object_actions});
 }

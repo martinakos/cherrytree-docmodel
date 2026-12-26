@@ -30,6 +30,7 @@
 #include "ct_table.h"
 #include "ct_types.h"
 #include "ct_filesystem.h"
+#include <functional>
 #include <optional>
 
 class CtMainWin;
@@ -48,6 +49,7 @@ public:
         _find_init();
         _validate_enable_spell_check();
     }
+    ~CtActions() { _embfiles_timeout_connection.disconnect(); }
 
 public:
     CtCodebox*      curr_codebox_anchor{nullptr};
@@ -471,10 +473,17 @@ private:
     // helper for others actions
     void _anchor_edit_dialog(CtImageAnchor* anchor,
                              Gtk::TextIter insert_iter,
-                             Gtk::TextIter* iter_bound);
+                             Gtk::TextIter* iter_bound,
+                             CtRichCell* pRichCell = nullptr);
+    CtRichCell* _use_rich_cell_of_object(CtAnchoredWidget* pObject);
+    void _change_in_rich_cell(const char* description, const std::function<void()>& f_change);
+    void _object_cut_or_copy(CtAnchoredWidget* pObject, const bool isCut);
+    void _object_delete(CtAnchoredWidget* pObject, const char* description);
+    void _image_link_set(const Glib::ustring& link, const char* description);
     bool _on_embfiles_sentinel_timeout();
     void _exec_code(const bool is_all);
     void _link_right_click_pre_action();
+    CtTextView& _link_text_view();
 
 public:
     // others actions
