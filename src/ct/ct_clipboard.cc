@@ -1677,15 +1677,14 @@ void CtClipboard::on_received_to_image(const Gtk::SelectionData& selection_data,
         rPixbuf = Gtk::Clipboard::get()->wait_for_image();
     }
     if (rPixbuf) {
-        // On HiDPI setups (e.g. GNOME X11 fractional scaling at Xft.dpi 192),
-        // screenshots are captured at device-pixel resolution (2× logical).
-        // Scale down by the window scale factor so pasted images match the
-        // captured area's on-screen size.
+        // On HiDPI setups, screenshots have more pixels than the units GTK uses
+        // for sizes: twice as many at 200%, a third more at 133%.
+        // Scale down so pasted images match the captured area's on-screen size.
         Glib::RefPtr<Gdk::Pixbuf> pastePixbuf = rPixbuf->copy();
-        const int windowScale = pTextView->get_scale_factor();
-        if (windowScale > 1) {
-            const int w = std::max(1, rPixbuf->get_width() / windowScale);
-            const int h = std::max(1, rPixbuf->get_height() / windowScale);
+        const double captureScale = CtMiscUtil::get_screen_capture_scale(*pTextView);
+        if (captureScale > 1.001) {
+            const int w = std::max(1, (int)std::round(rPixbuf->get_width() / captureScale));
+            const int h = std::max(1, (int)std::round(rPixbuf->get_height() / captureScale));
             pastePixbuf = rPixbuf->scale_simple(w, h, Gdk::INTERP_BILINEAR);
         }
         // Compensate for current text zoom so pasted images match the

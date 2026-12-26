@@ -27,6 +27,8 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
   * Undoing text typed after a new link in the page turned the link into
     plain text
   * The lists of the undo and redo buttons closed at once on Wayland
+  * Screen captures pasted on GNOME with Wayland were too small when the
+    scale of the screen was not a whole number, for example 133%
   * An export from the command line waited for ever when it could not write
     the file; the PDF and single text file exports now create the folder
   * Protected areas:
