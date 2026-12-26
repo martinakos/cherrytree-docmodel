@@ -15,6 +15,11 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
   * Windows: the toolbar icons follow the scale of the screen
   * Lightweight tables: the lines between the cells were almost white, and
     the last row was cut
+  * Rich tables: the right-click menu of a link in a cell has the link
+    entries (edit, cut, copy, dismiss, delete). The menu entries of anchors,
+    files, formulas and images in a cell change that object, with undo
+  * Rich tables: a file opened from a cell keeps its changes; an object was
+    lost after changing the text before it in the cell
   * An export from the command line waited for ever when it could not write
     the file; the PDF and single text file exports now create the folder
   * Protected areas:
@@ -41,6 +46,8 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
     check for a newer version are those of DocModel; the About window
     credits the authors of both programs
   * Build with libxml++ 5; tests on Ubuntu 26.04, Windows and macOS
+  * Tests: they no longer use the settings of the user, that made two of
+    them fail
 
  -- Giuseppe Penone <giuspen@gmail.com>  Thu, 24 Dec 2026 21:06:07 +0000
 
