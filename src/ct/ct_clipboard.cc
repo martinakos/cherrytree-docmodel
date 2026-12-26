@@ -1677,24 +1677,15 @@ void CtClipboard::on_received_to_image(const Gtk::SelectionData& selection_data,
         rPixbuf = Gtk::Clipboard::get()->wait_for_image();
     }
     if (rPixbuf) {
-        // On HiDPI setups, screenshots have more pixels than the units GTK uses
-        // for sizes: twice as many at 200%, a third more at 133%.
-        // Scale down so pasted images match the captured area's on-screen size.
+        // Screenshots have more pixels than the units GTK uses for sizes when the
+        // screen has a scale: twice as many at 200%, a third more at 133%. The
+        // current text zoom enlarges the image as well. Show the image in the size
+        // that the captured area had on the screen, and keep all its pixels.
         Glib::RefPtr<Gdk::Pixbuf> pastePixbuf = rPixbuf->copy();
-        const double captureScale = CtMiscUtil::get_screen_capture_scale(*pTextView);
-        if (captureScale > 1.001) {
-            const int w = std::max(1, (int)std::round(rPixbuf->get_width() / captureScale));
-            const int h = std::max(1, (int)std::round(rPixbuf->get_height() / captureScale));
-            pastePixbuf = rPixbuf->scale_simple(w, h, Gdk::INTERP_BILINEAR);
-        }
-        // Compensate for current text zoom so pasted images match the
-        // captured area's on-screen size at any zoom level.
-        const double zoomSf = _pCtMainWin->get_rt_zoom_scale_factor();
-        if (std::abs(zoomSf - 1.0) > 0.001) {
-            const int w = std::max(1, (int)std::round(pastePixbuf->get_width() / zoomSf));
-            const int h = std::max(1, (int)std::round(pastePixbuf->get_height() / zoomSf));
-            pastePixbuf = pastePixbuf->scale_simple(w, h, Gdk::INTERP_BILINEAR);
-        }
+        const double pixelsPerUnit = std::max(1., CtMiscUtil::get_screen_capture_scale(*pTextView)) *
+                                     _pCtMainWin->get_rt_zoom_scale_factor();
+        const int displayWidth = std::max(1, (int)std::round(pastePixbuf->get_width() / pixelsPerUnit));
+        const int displayHeight = std::max(1, (int)std::round(pastePixbuf->get_height() / pixelsPerUnit));
 
         auto pBridge = _pCtMainWin->get_command_bridge();
 
@@ -1704,7 +1695,7 @@ void CtClipboard::on_received_to_image(const Gtk::SelectionData& selection_data,
         if (pBridge && pBridge->isActive() && pBridge->isTrackingRichCell()) {
             Glib::ustring link = "";
             _pCtMainWin->get_ct_actions()->image_insert_png(
-                pTextView->get_buffer()->get_insert()->get_iter(), pastePixbuf, link, "");
+                pTextView->get_buffer()->get_insert()->get_iter(), pastePixbuf, link, "", displayWidth, displayHeight);
             pTextView->scroll_to(pTextView->get_buffer()->get_insert());
             return;
         }
@@ -1716,7 +1707,7 @@ void CtClipboard::on_received_to_image(const Gtk::SelectionData& selection_data,
         }
 
         Glib::ustring link = "";
-        _pCtMainWin->get_ct_actions()->image_insert_png(pTextView->get_buffer()->get_insert()->get_iter(), pastePixbuf, link, "");
+        _pCtMainWin->get_ct_actions()->image_insert_png(pTextView->get_buffer()->get_insert()->get_iter(), pastePixbuf, link, "", displayWidth, displayHeight);
 
         // End paste operation for command tracking
         if (pBridge && pBridge->isActive()) {

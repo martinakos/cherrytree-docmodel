@@ -424,7 +424,9 @@ public:
     void image_insert_png(Gtk::TextIter iter_insert,
                           Glib::RefPtr<Gdk::Pixbuf> pixbuf,
                           const Glib::ustring& link,
-                          const Glib::ustring& image_justification);
+                          const Glib::ustring& image_justification,
+                          const int display_width = 0,   // 0: the size of the pixbuf
+                          const int display_height = 0);
     void image_insert_anchor(Gtk::TextIter iter_insert,
                              const Glib::ustring& name,
                              const CtAnchorExpCollState expCollState,

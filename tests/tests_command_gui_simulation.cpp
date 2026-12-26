@@ -7842,7 +7842,7 @@ static void _test_rich_cell_image_resize_uses_original(CtMainWin* pWin)
     {
         Glib::RefPtr<Gdk::Pixbuf> dialogResult;
         CtDialogs::image_handle_dialog(*pWin, degradedZoomBase,
-            [&](Glib::RefPtr<Gdk::Pixbuf> px){ dialogResult = px; }, origPixbuf);
+            [&](Glib::RefPtr<Gdk::Pixbuf> px, Glib::RefPtr<Gdk::Pixbuf>){ dialogResult = px; }, origPixbuf);
         ASSERT_TRUE(dialogResult) << "image_handle_dialog must return a pixbuf in no_gui mode";
         EXPECT_EQ(10, dialogResult->get_width())  << "output must match zoom_base dimensions";
         EXPECT_EQ(10, dialogResult->get_height()) << "output must match zoom_base dimensions";
@@ -7948,7 +7948,7 @@ static void _test_rich_cell_image_resize_uses_original(CtMainWin* pWin)
 
         Glib::RefPtr<Gdk::Pixbuf> result50;
         CtDialogs::image_handle_dialog(*pWin, halfZoom,
-            [&](Glib::RefPtr<Gdk::Pixbuf> px){ result50 = px; }, origPx);
+            [&](Glib::RefPtr<Gdk::Pixbuf> px, Glib::RefPtr<Gdk::Pixbuf>){ result50 = px; }, origPx);
         ASSERT_TRUE(result50);
         EXPECT_EQ(50, result50->get_width())  << "50% zoom_base dimensions preserved";
         EXPECT_EQ(40, result50->get_height()) << "50% zoom_base dimensions preserved";
@@ -7960,7 +7960,7 @@ static void _test_rich_cell_image_resize_uses_original(CtMainWin* pWin)
         fullZoom->fill(0x0000FFFF);
         Glib::RefPtr<Gdk::Pixbuf> result100;
         CtDialogs::image_handle_dialog(*pWin, fullZoom,
-            [&](Glib::RefPtr<Gdk::Pixbuf> px){ result100 = px; }, origPx);
+            [&](Glib::RefPtr<Gdk::Pixbuf> px, Glib::RefPtr<Gdk::Pixbuf>){ result100 = px; }, origPx);
         ASSERT_TRUE(result100);
         EXPECT_EQ(100, result100->get_width())  << "100% restores original width";
         EXPECT_EQ(80, result100->get_height()) << "100% restores original height";
@@ -11555,4 +11555,185 @@ static void _test_undo_list_focus(CtMainWin* pWin)
 TEST(CommandGuiSimulationTests, UndoList)
 {
     runCellMenusTests({_test_undo_list_focus});
+}
+
+// ─── Pasted captures keep all their pixels ───
+
+// "shown WxH, full WxH" of the only image of the page, or of the first cell of the only rich table
+static std::string pastedImage(CtMainWin* pWin, const bool inCell)
+{
+    std::vector<CtImagePng*> images;
+    for (CtAnchoredWidget* pWidget : pWin->curr_tree_iter().get_anchored_widgets_fast()) {
+        if (auto pImage = dynamic_cast<CtImagePng*>(pWidget)) {
+            if (not inCell) images.push_back(pImage);
+        }
+        else if (auto pTable = dynamic_cast<CtTableRich*>(pWidget)) {
+            for (CtAnchoredWidget* pInCell : pTable->getRichCell(0, 0)->getEmbeddedWidgets()) {
+                if (auto pImage = dynamic_cast<CtImagePng*>(pInCell)) {
+                    if (inCell) images.push_back(pImage);
+                }
+            }
+        }
+    }
+    if (images.size() != 1u) return std::to_string(images.size()) + " images";
+    const CtWidgetDesc desc = images.front()->to_widget_desc(0);
+    auto rLoader = Gdk::PixbufLoader::create();
+    const std::string& png = images.front()->get_raw_blob();
+    rLoader->write(reinterpret_cast<const guint8*>(png.data()), png.size());
+    rLoader->close();
+    EXPECT_EQ(60, images.front()->get_pixbuf()->get_width());
+    return "shown " + desc.getProperty("display_width") + "x" + desc.getProperty("display_height") + ", full " +
+        std::to_string(rLoader->get_pixbuf()->get_width()) + "x" + std::to_string(rLoader->get_pixbuf()->get_height());
+}
+
+// At a text zoom of 200% an image of 60x40 pixels is shown 30x20 big, zoomed, and all its pixels are stored
+static void _test_paste_image_keeps_pixels(CtMainWin* pWin)
+{
+    auto pBridge = pWin->get_command_bridge();
+    auto pActions = pWin->get_ct_actions();
+    auto rImage = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false, 8, 60, 40);
+    rImage->fill(0xFF0000FF);
+    const std::string expected{"shown 30x20, full 60x40"};
+    for (const bool inCell : {false, true}) {
+        SCOPED_TRACE(inCell ? "cell" : "page");
+        Gtk::TextView* pTextView{nullptr};
+        if (inCell) {
+            const RichCellTestSetup setup = prepareRichCellTest(pWin, "text");
+            pTextView = &setup.pTable->getRichCell(0, 0)->get_text_view().mm();
+        }
+        else {
+            prepareFormatTestNode(pWin);
+            pTextView = &pWin->get_text_view().mm();
+        }
+        pTextView->grab_focus();
+        GuiEventSimulator::process_pending_events();
+        ScopedRtZoom zoom{pWin->get_ct_config(), "Sans 22", 11};
+        ASSERT_EQ(2.0, pWin->get_rt_zoom_scale_factor());
+        ASSERT_EQ("0 images", pastedImage(pWin, inCell));
+        const size_t stepsBefore = pBridge->getUndoStackDescriptions().size();
+
+        Gtk::Clipboard::get()->set_image(rImage);
+        g_signal_emit_by_name(pTextView->gobj(), "paste-clipboard");
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ(expected, pastedImage(pWin, inCell));
+        EXPECT_EQ(stepsBefore + 1, pBridge->getUndoStackDescriptions().size());
+        pActions->requested_step_back();
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ("0 images", pastedImage(pWin, inCell));
+        pActions->requested_step_ahead();
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ(expected, pastedImage(pWin, inCell));
+        cleanupRichCellTest(pWin);
+    }
+}
+
+// Rotate, flip and crop change the full image as they change the shown one
+static void _test_image_dialog_changes_full_image(CtMainWin*)
+{
+    // the left half is red and the right half blue; shown 30x20 big, the full image has 60x40 pixels
+    auto rFull = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false, 8, 60, 40);
+    rFull->fill(0xFF0000FF);
+    Gdk::Pixbuf::create_subpixbuf(rFull, 30, 0, 30, 40)->fill(0x0000FFFF);
+    auto rShown = rFull->scale_simple(30, 20, Gdk::INTERP_BILINEAR);
+
+    // "WxH first pixel - last pixel"
+    auto f_describe = [](Glib::RefPtr<Gdk::Pixbuf> rPixbuf)->std::string {
+        if (not rPixbuf) return "nothing";
+        const int width = rPixbuf->get_width();
+        const int height = rPixbuf->get_height();
+        const guint8* pFirst = rPixbuf->get_pixels();
+        const guint8* pLast = pFirst + (height - 1)*rPixbuf->get_rowstride() + (width - 1)*rPixbuf->get_n_channels();
+        auto f_colour = [](const guint8* pPixel) { return pPixel[0] > 200 ? "red" : pPixel[2] > 200 ? "blue" : "other"; };
+        return std::to_string(width) + "x" + std::to_string(height) + " " + f_colour(pFirst) + "-" + f_colour(pLast);
+    };
+    auto f_drag = [](Gtk::Image* pImage, const double x1, const double y1, const double x2, const double y2) {
+        for (const GdkEventType type : {GDK_BUTTON_PRESS, GDK_MOTION_NOTIFY, GDK_BUTTON_RELEASE}) {
+            GdkEvent* pEvent = gdk_event_new(type);
+            pEvent->any.window = GDK_WINDOW(g_object_ref(pImage->get_window()->gobj()));
+            if (GDK_MOTION_NOTIFY == type) {
+                pEvent->motion.x = x2;
+                pEvent->motion.y = y2;
+                pEvent->motion.state = GDK_BUTTON1_MASK;
+            }
+            else {
+                pEvent->button.x = GDK_BUTTON_PRESS == type ? x1 : x2;
+                pEvent->button.y = GDK_BUTTON_PRESS == type ? y1 : y2;
+                pEvent->button.button = GDK_BUTTON_PRIMARY;
+            }
+            gtk_widget_event(GTK_WIDGET(pImage->gobj()), pEvent);
+            gdk_event_free(pEvent);
+        }
+    };
+    struct Case { std::string button; bool crop; std::string shown; std::string full; };
+    const std::vector<Case> cases{
+        {"",                                         false, "30x20 red-blue",  "60x40 red-blue"},
+        {_("Rotate Right"),                          false, "20x30 red-blue",  "40x60 red-blue"},
+        {_("Rotate Left"),                           false, "20x30 blue-red",  "40x60 blue-red"},
+        {_("Flip Horizontally"),                     false, "30x20 blue-red",  "60x40 blue-red"},
+        {_("Flip Vertically"),                       false, "30x20 red-blue",  "60x40 red-blue"},
+        {"",                                         true,  "10x20 blue-blue", "20x40 blue-blue"},
+        {_("Flip Horizontally"),                     true,  "10x20 red-red",   "20x40 red-red"},
+    };
+    for (const Case& testCase : cases) {
+        SCOPED_TRACE(testCase.button + (testCase.crop ? " crop" : ""));
+        Gtk::Window parent; // the dialog is not shown for a window without a user
+        std::string shown, full;
+        CtDialogs::image_handle_dialog(parent, rShown, [&](Glib::RefPtr<Gdk::Pixbuf> rNewShown, Glib::RefPtr<Gdk::Pixbuf> rNewFull) {
+            shown = f_describe(rNewShown);
+            full = f_describe(rNewFull);
+        }, rFull);
+        GuiEventSimulator::process_pending_events();
+        Gtk::Dialog* pDialog{nullptr};
+        for (Gtk::Window* pWindow : Gtk::Window::list_toplevels()) {
+            if (pWindow->get_visible() and pWindow->get_transient_for() == &parent) pDialog = dynamic_cast<Gtk::Dialog*>(pWindow);
+        }
+        ASSERT_TRUE(pDialog);
+        if (not testCase.button.empty()) {
+            std::vector<Gtk::Button*> buttons;
+            findChildren(pDialog, buttons);
+            const auto it = std::find_if(buttons.begin(), buttons.end(), [&](Gtk::Button* pButton) {
+                return pButton->get_tooltip_text() == testCase.button;
+            });
+            ASSERT_NE(buttons.end(), it);
+            (*it)->clicked();
+            GuiEventSimulator::process_pending_events();
+        }
+        if (testCase.crop) {
+            std::vector<Gtk::Image*> images;
+            findChildren(pDialog, images);
+            const auto it = std::find_if(images.begin(), images.end(), [](Gtk::Image* pImage) { return pImage->get_has_window(); });
+            ASSERT_NE(images.end(), it);
+            f_drag(*it, 20, 0, 30, 20);
+        }
+        pDialog->response(Gtk::RESPONSE_ACCEPT);
+        GuiEventSimulator::process_pending_events();
+        EXPECT_EQ(testCase.shown, shown);
+        EXPECT_EQ(testCase.full, full);
+    }
+}
+
+static void _test_image_pixbuf_for_screen(CtMainWin*)
+{
+    auto f_size = [](const int fullWidth, const int fullHeight, const int width, const int height, const int windowScale)->std::string {
+        auto rFull = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false, 8, fullWidth, fullHeight);
+        rFull->fill(0xFF0000FF);
+        auto rPixbuf = CtImage::get_pixbuf_for_screen(rFull, width, height, windowScale);
+        if (not rPixbuf) return "";
+        EXPECT_EQ(255, rPixbuf->get_pixels()[0]);
+        return std::to_string(rPixbuf->get_width()) + "x" + std::to_string(rPixbuf->get_height());
+    };
+    // more pixels than units: a capture at 133%, one at 200%, and a large image made small
+    EXPECT_EQ("600x300", f_size(400, 200, 300, 150, 2));
+    EXPECT_EQ("400x200", f_size(400, 200, 200, 100, 2));
+    EXPECT_EQ("200x100", f_size(400, 200, 100, 50, 2));
+    // nothing to gain
+    EXPECT_EQ("", f_size(400, 200, 300, 150, 1));
+    EXPECT_EQ("", f_size(400, 200, 400, 200, 2));
+    EXPECT_EQ("", f_size(400, 200, 800, 400, 2));
+    EXPECT_FALSE(CtImage::get_pixbuf_for_screen(Glib::RefPtr<Gdk::Pixbuf>{}, 10, 10, 2));
+}
+
+TEST(CommandGuiSimulationTests, PasteImagePixels)
+{
+    runCellMenusTests({_test_image_pixbuf_for_screen, _test_paste_image_keeps_pixels, _test_image_dialog_changes_full_image});
 }
