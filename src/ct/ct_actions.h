@@ -258,6 +258,13 @@ private:
     bool _check_pattern_in_object(Glib::RefPtr<Glib::Regex> re_pattern,
                                   CtAnchoredWidget* pAnchWidg,
                                   CtAnchMatchList& anchMatchList);
+    void _rich_cell_replace_begin(const CtTreeIter& tree_iter, CtTableRich* pTable, const size_t rowIdx, const size_t colIdx);
+    void _rich_cell_replace_end(const CtTreeIter& tree_iter);
+    void _check_pattern_in_cell_links(Glib::RefPtr<Glib::Regex> re_pattern,
+                                      CtTableRich* pTable,
+                                      const size_t rowIdx,
+                                      const size_t colIdx,
+                                      CtAnchMatchList& anchMatchList);
     bool _check_pattern_in_object_between(CtTreeIter tree_iter,
                                           Glib::RefPtr<Glib::Regex> pattern,
                                           int start_offset,
