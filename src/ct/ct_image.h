@@ -62,6 +62,10 @@ public:
     Glib::RefPtr<Gdk::Pixbuf> get_export_pixbuf() const {
         return _rZoomBasePixbuf ? _rZoomBasePixbuf : _rPixbuf;
     }
+    // The same picture with more pixels when the full image has them, to draw in the size of
+    // get_export_pixbuf(). At most 2 pixels for each unit, enough for a capture of a screen at 200%:
+    // a large photo shown small does not make the exported file huge.
+    Glib::RefPtr<Gdk::Pixbuf> get_export_pixbuf_full() const;
     void set_display_size(int w, int h);
     void apply_zoom(double scaleFactor);
 

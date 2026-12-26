@@ -30,7 +30,8 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
   * Screen captures pasted on GNOME with Wayland were too small when the
     scale of the screen was not a whole number, for example 133%
   * Pasted screen captures were blurry on screens with a scale: they keep
-    all their pixels now. Rotate, flip and crop change the full image too
+    all their pixels now, in PDF and HTML exports too. Rotate, flip and
+    crop change the full image too
   * An export from the command line waited for ever when it could not write
     the file; the PDF and single text file exports now create the folder
   * Protected areas:

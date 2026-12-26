@@ -11623,6 +11623,24 @@ static void _test_paste_image_keeps_pixels(CtMainWin* pWin)
         pActions->requested_step_ahead();
         GuiEventSimulator::process_pending_events();
         EXPECT_EQ(expected, pastedImage(pWin, inCell));
+#ifndef _WIN32
+        // another program gets all the pixels
+        std::list<CtAnchoredWidget*> widgets = pWin->curr_tree_iter().get_anchored_widgets_fast();
+        if (inCell) {
+            for (CtAnchoredWidget* pWidget : widgets) {
+                if (auto pTable = dynamic_cast<CtTableRich*>(pWidget)) { widgets = pTable->getRichCell(0, 0)->getEmbeddedWidgets(); break; }
+            }
+        }
+        for (CtAnchoredWidget* pWidget : widgets) {
+            if (auto pImage = dynamic_cast<CtImagePng*>(pWidget)) pActions->curr_image_anchor = pImage;
+        }
+        pActions->image_copy();
+        GuiEventSimulator::process_pending_events();
+        auto rCopied = Gtk::Clipboard::get()->wait_for_image();
+        ASSERT_TRUE(rCopied);
+        EXPECT_EQ(60, rCopied->get_width());
+        EXPECT_EQ(40, rCopied->get_height());
+#endif
         cleanupRichCellTest(pWin);
     }
 }

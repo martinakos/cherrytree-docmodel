@@ -118,6 +118,22 @@ void CtImage::_init_image()
     return rFullPixbuf->scale_simple(pixelsWidth, pixelsHeight, isEnlarged ? Gdk::INTERP_TILES : Gdk::INTERP_BILINEAR);
 }
 
+Glib::RefPtr<Gdk::Pixbuf> CtImage::get_export_pixbuf_full() const
+{
+    Glib::RefPtr<Gdk::Pixbuf> rShown = get_export_pixbuf();
+    if (not rShown or not _rOrigPixbuf or
+        (_rOrigPixbuf->get_width() <= rShown->get_width() and _rOrigPixbuf->get_height() <= rShown->get_height()))
+    {
+        return rShown;
+    }
+    const int maxWidth = 2 * rShown->get_width();
+    const int maxHeight = 2 * rShown->get_height();
+    if (_rOrigPixbuf->get_width() <= maxWidth and _rOrigPixbuf->get_height() <= maxHeight) {
+        return _rOrigPixbuf;
+    }
+    return _rOrigPixbuf->scale_simple(maxWidth, maxHeight, Gdk::INTERP_BILINEAR);
+}
+
 void CtImage::_update_image()
 {
 #if GTKMM_MAJOR_VERSION < 4
