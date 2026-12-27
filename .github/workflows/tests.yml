@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [plain-type, plain-link, light-type, light-link, rich-type, rich-link]
+        case: [plain-type-spell, plain-link-spell, light-type-spell, light-link-spell, rich-type-spell, rich-link-spell]
     steps:
       - uses: actions/checkout@v5
       - name: Install the released program

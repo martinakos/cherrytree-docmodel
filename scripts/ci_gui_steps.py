@@ -1,4 +1,4 @@
-kind,action=sys.argv[1].split('-')
+kind,action=sys.argv[1].split('-')[:2]
 TAB,RET,ESC,CTRL,HOME,DOWN,SPACE=9,13,27,17,36,40,32
 click(45,192); click(900,900); key(HOME,CTRL); time.sleep(.5)
 click(906,67); time.sleep(1)

@@ -11,6 +11,8 @@ for pw,ph in ((1600,1000),(1680,1050),(1600,1200),(1920,1080)):
 os.makedirs('shots',exist_ok=True)
 exe=[f for f in glob.glob(os.environ['ProgramFiles']+'\\CherryTree*\\**\\cherrytree-docmodel.exe',recursive=True)][0]
 doc=os.path.abspath('doc.ctbx'); shutil.copy(glob.glob('tests/data_*/test_*.ctb')[0],doc)
+cd=os.environ['LOCALAPPDATA']+'\\cherrytree-docmodel'; os.makedirs(cd,exist_ok=True)
+if 'spell' in sys.argv[1]: open(cd+'\\config.cfg','w',newline='\n').write('[editor]\nenable_spell_check=true\nspaces_instead_tabs=true\nspell_check_lang=en_US\n')
 p=subprocess.Popen([exe,doc]); time.sleep(8)
 def win():
     res=[]
