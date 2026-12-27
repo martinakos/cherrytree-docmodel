@@ -9,7 +9,7 @@ for pw,ph in ((1600,1000),(1680,1050),(1600,1200),(1920,1080)):
     d.pw,d.ph=pw,ph; r=u.ChangeDisplaySettingsW(ctypes.byref(d),0); print('mode',pw,ph,r)
     if r==0: break
 os.makedirs('shots',exist_ok=True)
-exe=[f for r in (os.environ['ProgramFiles'],os.environ['LOCALAPPDATA']+'\\Programs') for f in glob.glob(r+'\\**\\cherrytree-docmodel.exe',recursive=True)][0]
+exe=[f for f in glob.glob(os.environ['ProgramFiles']+'\\CherryTree*\\**\\cherrytree-docmodel.exe',recursive=True)][0]
 doc=os.path.abspath('doc.ctbx'); shutil.copy(glob.glob('tests/data_*/test_*.ctb')[0],doc)
 p=subprocess.Popen([exe,doc]); time.sleep(8)
 def win():

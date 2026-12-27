@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [plain, light, rich]
+        case: [plain-type, plain-link, light-type, light-link, rich-type, rich-link]
     steps:
       - uses: actions/checkout@v5
       - name: Install the released program
@@ -23,7 +23,6 @@ jobs:
           $p = Start-Process (Resolve-Path dl\*.exe).Path -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait; $p.ExitCode
           C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gdb | Select-Object -Last 2
           python -m pip install -q pillow
-          Get-ChildItem -Recurse -Filter cherrytree-docmodel.exe "$env:ProgramFiles","$env:LOCALAPPDATA\Programs" -ErrorAction SilentlyContinue | % FullName
       - name: Steps with the mouse
         timeout-minutes: 8
         shell: pwsh
