@@ -30,3 +30,17 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: 'gui-${{ matrix.case }}', path: shots/, retention-days: 7 }
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pictures of the installer and the icons
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download v1.7.4-docmodel.24 -p '*setup.exe' -D dl
+          ./scripts/ci_installer.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'gui-installer', path: shots/, retention-days: 7 }
