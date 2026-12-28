@@ -370,8 +370,10 @@ CtNodeContent buildContentFromBuffer(
                 spdlog::warn("buildContentFromBuffer: anchor at offset {} not in widget map, skipping", currentOffset);
             }
 
-            if (not iter.forward_char()) break; // the end of the text
-            currentAttrs = extractAttributesFromIter(iter);
+            iter.forward_char();
+            if (iter != endIter) {
+                currentAttrs = extractAttributesFromIter(iter);
+            }
             continue;
         }
 
@@ -383,7 +385,7 @@ CtNodeContent buildContentFromBuffer(
         }
 
         currentText += iter.get_char();
-        if (not iter.forward_char()) break; // the end of the text
+        iter.forward_char();
     }
 
     finalizeSpan();
