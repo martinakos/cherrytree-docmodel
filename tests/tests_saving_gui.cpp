@@ -1811,7 +1811,8 @@ TEST_F(RecoveryTest, EndOfTheSession)
     });
 }
 
-#ifndef _WIN32 // there an open file cannot be deleted
+// On Windows an open file cannot be deleted, and the sqlite of macOS does not read a file that was deleted
+#if !defined(_WIN32) && !defined(__APPLE__)
 // The file cannot take them: they go in a copy
 TEST_F(RecoveryTest, EndOfTheSessionWithoutTheFile)
 {
@@ -1836,7 +1837,7 @@ TEST_F(RecoveryTest, EndOfTheSessionWithoutTheFile)
         pConfig->rescuedUntold.erase(rescued.string());
     });
 }
-#endif // !_WIN32
+#endif // !_WIN32 && !__APPLE__
 
 // Another program has changed the file: a question before the save, and then the file is the complete document
 TEST_F(RecoveryTest, FileOfAnotherProgram)
