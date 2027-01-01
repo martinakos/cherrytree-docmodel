@@ -23,6 +23,8 @@
 #include "ct_const.h"
 #include "ct_logging.h"
 #include <glibmm.h>
+#include <optional>
+#include <map>
 #include <algorithm>
 #include <sstream>
 #include <vector>
@@ -316,6 +318,216 @@ bool forwardRCel(CtNodeContent& content, const std::vector<std::string>& parts)
     return true;
 }
 
+// ─── Changes around pictures ─────────────────────────────────────────────────
+//
+// RPL|START|NUM|ELEMENT|ELEMENT... has the part of a page that is different: the NUM elements of before, and then
+// the ones of after. CRpl|OFFSET|ROW|COL|START|NUM|... is the same in a cell of a table. The data of an object that is
+// in both is left out, and there is its hash: the replay takes it from the page. Morello writes the same
+
+// In the XML of an object, in the place of its data
+constexpr const char* SAME_DATA{"same_data"};
+// Smaller data is always written
+constexpr size_t MIN_SAME_DATA{200};
+
+using DataByHash = std::map<std::string, CtContentData>;
+
+template<class DESC, class FUNC> void for_each_object(DESC& desc, const FUNC& f)
+{
+    f(desc);
+    for (auto& row : desc.richTableData) {
+        for (auto& cell : row) {
+            for (auto& embedded : cell.embeddedWidgets) for_each_object(embedded, f);
+        }
+    }
+}
+
+std::string hash_of(const CtContentData& data)
+{
+    gchar* const pHash = g_compute_checksum_for_data(G_CHECKSUM_SHA1, reinterpret_cast<const guchar*>(data.str().data()), data.size());
+    const std::string hash{pHash};
+    g_free(pHash);
+    return hash;
+}
+
+DataByHash data_of(const std::vector<CtContentElement>& elements)
+{
+    DataByHash ret;
+    for (const CtContentElement& element : elements) {
+        if (!element.isWidget()) continue;
+        for_each_object(element.widget, [&ret](const CtWidgetDesc& desc) {
+            if (desc.contentData.size() >= MIN_SAME_DATA) ret.emplace(hash_of(desc.contentData), desc.contentData);
+        });
+    }
+    return ret;
+}
+
+// T<text>:<name>:<value>:<name>:<value>... or W<XML of the object>, all in base64
+std::string write_element(const CtContentElement& element, const DataByHash& there)
+{
+    if (element.isTextSpan()) {
+        std::string ret = "T" + Glib::Base64::encode(element.textSpan.text);
+        for (const auto& attribute : element.textSpan.attributes) ret += ":" + Glib::Base64::encode(attribute.first) + ":" + Glib::Base64::encode(attribute.second);
+        return ret;
+    }
+    CtWidgetDesc widget = element.widget;
+    for_each_object(widget, [&there](CtWidgetDesc& desc) {
+        if (desc.contentData.size() < MIN_SAME_DATA) return;
+        const std::string hash = hash_of(desc.contentData);
+        if (0u == there.count(hash)) return;
+        desc.contentData.clear();
+        desc.setProperty(SAME_DATA, hash);
+    });
+    return "W" + Glib::Base64::encode(widget.toXml().raw());
+}
+
+CtContentElement read_element(const std::string& part)
+{
+    if (part.empty()) throw std::runtime_error{"no element"};
+    if ('W' == part.front()) {
+        const CtWidgetDesc widget = CtWidgetDesc::fromXml(Glib::Base64::decode(part.substr(1)));
+        if (CtAnchWidgType::None == widget.type) throw std::runtime_error{"no object"};
+        return CtContentElement{widget};
+    }
+    if ('T' != part.front()) throw std::runtime_error{"unknown element"};
+    std::vector<std::string> fields;
+    for (size_t start = 1; start <= part.size();) {
+        const size_t end = std::min(part.find(':', start), part.size());
+        fields.push_back(Glib::Base64::decode(part.substr(start, end - start)));
+        start = end + 1;
+    }
+    if (fields.empty()) throw std::runtime_error{"no text"};
+    CtTextSpan span{fields.front()};
+    for (size_t i = 1; i + 1 < fields.size(); i += 2) span.attributes[fields[i]] = fields[i + 1];
+    return CtContentElement{span};
+}
+
+CtNodeContent content_of(const std::vector<CtContentElement>& elements)
+{
+    CtNodeContent ret;
+    CtDeletedContent added{0};
+    added.elements = elements;
+    ret.reinsertContent(added);
+    return ret;
+}
+
+// A cell as a page, and back
+CtNodeContent from_cell(const CtCellContent& cell)
+{
+    std::vector<CtWidgetDesc> objects = cell.embeddedWidgets;
+    std::stable_sort(objects.begin(), objects.end(), [](const CtWidgetDesc& a, const CtWidgetDesc& b) { return a.getCharOffset() < b.getCharOffset(); });
+    std::vector<CtContentElement> elements;
+    int position{0};
+    auto itObject = objects.begin();
+    const auto f_objects_here = [&]() {
+        for (; itObject != objects.end() && itObject->getCharOffset() <= position; ++itObject, ++position) elements.emplace_back(*itObject);
+    };
+    f_objects_here();
+    for (const CtTextSpan& span : cell.textSpans) {
+        Glib::ustring text = span.text;
+        while (!text.empty()) {
+            const int left = static_cast<int>(text.length());
+            const int length = itObject == objects.end() ? left : std::min(left, itObject->getCharOffset() - position);
+            elements.emplace_back(CtTextSpan{text.substr(0, static_cast<size_t>(length)), span.attributes});
+            text = text.substr(static_cast<size_t>(length));
+            position += length;
+            f_objects_here();
+        }
+    }
+    for (; itObject != objects.end(); ++itObject) elements.emplace_back(*itObject);
+    return content_of(elements);
+}
+
+CtCellContent to_cell(const CtNodeContent& content)
+{
+    CtCellContent ret;
+    int position{0};
+    for (const CtContentElement& element : content.getElements()) {
+        if (element.isWidget()) {
+            ret.embeddedWidgets.push_back(element.widget);
+            ret.embeddedWidgets.back().setProperty("char_offset", std::to_string(position));
+        }
+        else if (!ret.textSpans.empty() && ret.textSpans.back().attributes == element.textSpan.attributes) ret.textSpans.back().text += element.textSpan.text;
+        else ret.textSpans.push_back(element.textSpan);
+        position += static_cast<int>(element.length());
+    }
+    return ret;
+}
+
+std::string write_change(const int start, const std::vector<CtContentElement>& before, const std::vector<CtContentElement>& after)
+{
+    const DataByHash inBefore = data_of(before), inAfter = data_of(after);
+    std::string ret = std::to_string(start) + "|" + std::to_string(before.size());
+    for (const CtContentElement& element : before) ret += "|" + write_element(element, inAfter);
+    for (const CtContentElement& element : after) ret += "|" + write_element(element, inBefore);
+    return ret;
+}
+
+std::string write_change(const CtNodeContent& before, const CtNodeContent& after)
+{
+    const CtContentChange change = CtDeltaEngine::changedRange(before, after);
+    if (change.start < 0) return write_change(0, {}, {});
+    return write_change(change.start, before.extractRange(change.start, change.endBefore - change.start).elements,
+                        after.extractRange(change.start, change.endAfter - change.start).elements);
+}
+
+bool has_same_data(const std::vector<CtContentElement>& before, const std::vector<CtContentElement>& after)
+{
+    const DataByHash inBefore = data_of(before);
+    if (inBefore.empty()) return false;
+    const DataByHash inAfter = data_of(after);
+    return std::any_of(inBefore.begin(), inBefore.end(), [&inAfter](const auto& data) { return inAfter.count(data.first) > 0u; });
+}
+
+// parts has the change from the position first on. False, and the content is as it was, when it does not fit
+bool replay_change(CtNodeContent& content, const std::vector<std::string>& parts, const size_t first, const bool isForward)
+{
+    const int start = std::stoi(parts.at(first));
+    const size_t numBefore = std::stoul(parts.at(first + 1u));
+    std::vector<CtContentElement> before, after;
+    for (size_t i = first + 2u; i < parts.size(); ++i) (i < first + 2u + numBefore ? before : after).push_back(read_element(parts[i]));
+    if (before.size() != numBefore || start < 0) return false;
+    const CtNodeContent removed = content_of(isForward ? before : after);
+    std::vector<CtContentElement>& added = isForward ? after : before;
+    const int length = static_cast<int>(removed.length());
+    if (start + length > static_cast<int>(content.length()) || removed.getText() != content.getText(start, start + length)) return false;
+    bool isComplete{true};
+    std::optional<DataByHash> there;
+    for (CtContentElement& element : added) {
+        if (!element.isWidget()) continue;
+        for_each_object(element.widget, [&](CtWidgetDesc& desc) {
+            const std::string hash = desc.getProperty(SAME_DATA);
+            if (hash.empty()) return;
+            if (!there) there = data_of(content.extractRange(start, length).elements);
+            const auto it = there->find(hash);
+            if (it == there->end()) { isComplete = false; return; }
+            desc.contentData = it->second;
+            desc.properties.erase(SAME_DATA);
+        });
+    }
+    if (!isComplete) return false;
+    (void)content.deleteRange(start, length);
+    CtDeletedContent toInsert{start};
+    toInsert.elements = std::move(added);
+    content.reinsertContent(toInsert);
+    return true;
+}
+
+bool applyRPL(CtNodeContent& content, const std::vector<std::string>& parts, const bool isForward)
+{
+    return parts.size() >= 3 && replay_change(content, parts, 1, isForward);
+}
+
+bool applyCRpl(CtNodeContent& content, const std::vector<std::string>& parts, const bool isForward)
+{
+    if (parts.size() < 6) return false;
+    const int offset = std::stoi(parts[1]);
+    const size_t row = std::stoul(parts[2]), col = std::stoul(parts[3]);
+    const CtWidgetDesc table = content.getWidgetDescAt(offset);
+    if (row >= table.richTableData.size() || col >= table.richTableData[row].size()) return false;
+    CtNodeContent cell = from_cell(table.richTableData[row][col]);
+    return replay_change(cell, parts, 4, isForward) && content.setWidgetRichTableCell(offset, row, col, to_cell(cell));
+}
+
 bool applySingleReverse(CtNodeContent& content, const std::string& line)
 {
     auto parts = splitPipe(line);
@@ -332,6 +544,8 @@ bool applySingleReverse(CtNodeContent& content, const std::string& line)
     if (type == "TCel") return reverseTCel(content, parts);
     if (type == "CBed") return reverseCBed(content, parts);
     if (type == "RCel") return reverseRCel(content, parts);
+    if (type == "RPL") return applyRPL(content, parts, false/*isForward*/);
+    if (type == "CRpl") return applyCRpl(content, parts, false/*isForward*/);
     return false;
 }
 
@@ -351,6 +565,8 @@ bool applySingleForward(CtNodeContent& content, const std::string& line)
     if (type == "TCel") return forwardTCel(content, parts);
     if (type == "CBed") return forwardCBed(content, parts);
     if (type == "RCel") return forwardRCel(content, parts);
+    if (type == "RPL") return applyRPL(content, parts, true/*isForward*/);
+    if (type == "CRpl") return applyCRpl(content, parts, true/*isForward*/);
     return false;
 }
 
@@ -639,6 +855,24 @@ bool applySingleForwardDrawing(std::vector<CtDrawingCanvas>& canvases, const std
 
 } // anonymous namespace
 
+/*static*/std::string CtDeltaEngine::pageChangeAroundData(const CtNodeContent& before, const CtNodeContent& after)
+{
+    return has_same_data(before.getElements(), after.getElements()) ? "RPL|" + write_change(before, after) : "";
+}
+
+/*static*/std::string CtDeltaEngine::cellChangeAroundData(const int tableOffset, const size_t row, const size_t col, const CtCellContent& before, const CtCellContent& after)
+{
+    const CtNodeContent pageBefore = from_cell(before), pageAfter = from_cell(after);
+    if (!has_same_data(pageBefore.getElements(), pageAfter.getElements())) return "";
+    return "CRpl|" + std::to_string(tableOffset) + "|" + std::to_string(row) + "|" + std::to_string(col) + "|" + write_change(pageBefore, pageAfter);
+}
+
+/*static*/std::string CtDeltaEngine::objectChangeAroundData(const int offset, const CtWidgetDesc& before, const CtWidgetDesc& after)
+{
+    const std::vector<CtContentElement> elementsBefore{CtContentElement{before}}, elementsAfter{CtContentElement{after}};
+    return has_same_data(elementsBefore, elementsAfter) ? "RPL|" + write_change(offset, elementsBefore, elementsAfter) : "";
+}
+
 /*static*/std::string CtDeltaEngine::markUndone(const std::string& deltaData)
 {
     return deltaData.empty() ? deltaData : kUndoneMark + deltaData;
@@ -701,7 +935,8 @@ bool CtDeltaEngine::isReplayable(const std::string& deltaData)
         const std::string& type = parts[0];
         if (type != "INS" && type != "DEL" && type != "FMT" && type != "RFM" &&
             type != "TED" && type != "WIns" && type != "WMod" &&
-            type != "TCel" && type != "CBed" && type != "RCel") {
+            type != "TCel" && type != "CBed" && type != "RCel" &&
+            type != "RPL" && type != "CRpl") {
             return false;
         }
     }

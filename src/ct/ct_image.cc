@@ -304,7 +304,6 @@ CtWidgetDesc CtImagePng::to_widget_desc(int charOffset)
     if (not _ocrText.empty()) desc.setProperty("ocr_text", _ocrText);
     if (not _ocrBoxes.empty()) desc.setProperty("ocr_boxes", _ocrBoxes);
     desc.contentData = Glib::Base64::encode(get_raw_blob());
-    desc.setProperty("_content", desc.contentData);
     return desc;
 }
 
@@ -719,7 +718,6 @@ CtWidgetDesc CtImageLatex::to_widget_desc(int charOffset)
     desc.setProperty("ts_creation", std::to_string(_tsCreation));
     desc.setProperty("ts_lastsave", std::to_string(_tsLastSave));
     desc.contentData = _latexText.raw();
-    desc.setProperty("_content", desc.contentData);
     return desc;
 }
 
@@ -1288,7 +1286,6 @@ CtWidgetDesc CtImageEmbFile::to_widget_desc(int charOffset)
     desc.setProperty("ts_lastsave", std::to_string(_tsLastSave));
     _checkNonEmptyRawBlob(nullptr/*multifile_dir*/);
     desc.contentData = Glib::Base64::encode(_rawBlob);
-    desc.setProperty("_content", desc.contentData);
     return desc;
 }
 

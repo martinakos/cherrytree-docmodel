@@ -39,6 +39,12 @@ public:
     static CtContentChange changedRange(const CtNodeContent& before, const CtNodeContent& after);
     static CtContentChange changedCellRange(const CtCellContent& before, const CtCellContent& after);
 
+    // What a step changed, for the timeline, when a picture or other large data is there before and after it.
+    // Empty otherwise. The entry has only the part that is different, and no copy of that data
+    static std::string pageChangeAroundData(const CtNodeContent& before, const CtNodeContent& after);
+    static std::string cellChangeAroundData(int tableOffset, size_t row, size_t col, const CtCellContent& before, const CtCellContent& after);
+    static std::string objectChangeAroundData(int offset, const CtWidgetDesc& before, const CtWidgetDesc& after);
+
     // An undo runs its command backwards: its timeline entry holds the command's delta
     // marked so that replaying the entry applies that delta the other way round
     static std::string markUndone(const std::string& deltaData);

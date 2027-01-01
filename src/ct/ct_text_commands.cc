@@ -1003,6 +1003,7 @@ std::string RemoveFormatCommand::serializeDelta() const
 
 std::string TextEditCommand::serializeDelta() const
 {
+    if (const std::string change = CtDeltaEngine::pageChangeAroundData(_oldContent, _newContent); !change.empty()) return change;
     std::string oldXml = _oldContent.toXml().raw();
     std::string newXml = _newContent.toXml().raw();
     return "TED|" + Glib::Base64::encode(oldXml) + "|" + Glib::Base64::encode(newXml);

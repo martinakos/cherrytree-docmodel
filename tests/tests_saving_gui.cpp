@@ -24,6 +24,7 @@
 #include "ct_app.h"
 #include "ct_actions.h"
 #include "ct_command_bridge.h"
+#include "ct_delta_engine.h"
 #include "ct_drawing_commands.h"
 #include "ct_export2html.h"
 #include "ct_image.h"
@@ -41,6 +42,10 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <random>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #ifndef _WIN32
 #include <csignal>
 #include <fcntl.h>
@@ -1937,5 +1942,160 @@ TEST_F(RecoveryTest, TextDraggedIntoACell)
         pump();
         EXPECT_EQ("before word after", str::replace(pWin->curr_buffer()->get_text(), "\xEF\xBF\xBC", "").raw());
         EXPECT_EQ("cell", f_cell().get_buffer()->get_text().raw());
+    });
+}
+
+// ─── The steps of the undo have one copy of each picture ─────────────────────────
+
+// With the timeline, and without it
+class PicturesInStepsTest : public MarkedChangesTest, public ::testing::WithParamInterface<bool>
+{
+protected:
+    PicturesInStepsTest() { isTimelineOn = GetParam(); }
+    // It cannot be made smaller
+    static std::string noise_picture(const int seed)
+    {
+        auto pixbuf = Gdk::Pixbuf::create(Gdk::COLORSPACE_RGB, false, 8, 300, 300);
+        std::mt19937 random{static_cast<unsigned>(seed)};
+        guint8* const pPixels = pixbuf->get_pixels();
+        for (int i = 0; i < pixbuf->get_rowstride() * 299; ++i) pPixels[i] = static_cast<guint8>(random());
+        gchar* pBuffer{nullptr};
+        gsize size{0};
+        pixbuf->save_to_buffer(pBuffer, size, "png");
+        const std::string raw{pBuffer, size};
+        g_free(pBuffer);
+        return raw;
+    }
+    // 0 where it is not known
+    static size_t used_memory()
+    {
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+        const struct mallinfo2 info = mallinfo2();
+        return info.uordblks + info.hblkhd;
+#else
+        return 0u;
+#endif
+    }
+    void measure(const char* what, const size_t before)
+    {
+        for (const CtTimelineEntry& entry : pWin->get_timeline_panel()->get_all_entries()) {
+            if (not entry.deltaData.empty()) entries.push_back(entry);
+            timeline += entry.deltaData.size();
+        }
+        memory = used_memory() - before;
+        std::cout << what << ": memory " << memory / 1024 << " KB, timeline " << timeline / 1024 << " KB\n";
+    }
+    // The timeline goes back from the page to the one of before the first step, and ahead again
+    void expect_replay(const std::string& first)
+    {
+        if (not isTimelineOn) return;
+        const std::string last = page();
+        const CtTreeIter iter = pWin->curr_tree_iter();
+        CtNodeContent content = buildContentFromBuffer(iter.get_node_text_buffer(), iter.get_anchored_widgets());
+        for (const CtTimelineEntry& entry : entries) ASSERT_TRUE(CtDeltaEngine::applyReverse(content, entry.deltaData)); // the newest one is the first
+        EXPECT_TRUE(first == without_times(content)) << first.substr(0, 900) << "\n----\n" << without_times(content).substr(0, 900);
+        for (auto it = entries.rbegin(); it != entries.rend(); ++it) ASSERT_TRUE(CtDeltaEngine::applyForward(content, it->deltaData));
+        EXPECT_TRUE(last == without_times(content));
+    }
+    std::string page()
+    {
+        const CtTreeIter iter = pWin->curr_tree_iter();
+        return without_times(buildContentFromBuffer(iter.get_node_text_buffer(), iter.get_anchored_widgets()));
+    }
+    static std::string without_times(const CtNodeContent& content)
+    {
+        std::string xml = content.toXml().raw();
+        // an object in a cell gets its time and its place when it is shown
+        for (const std::string name : {" ts_lastsave=\"", " ts_creation=\"", " justification=\""}) {
+            for (size_t at = xml.find(name); std::string::npos != at; at = xml.find(name, at)) xml.erase(at, xml.find('"', at + name.size()) + 1 - at);
+        }
+        return xml;
+    }
+    size_t memory{0}, timeline{0};
+    std::vector<CtTimelineEntry> entries;
+};
+
+INSTANTIATE_TEST_SUITE_P(Timeline, PicturesInStepsTest, ::testing::Bool());
+
+TEST_P(PicturesInStepsTest, PastedOneAfterTheOther)
+{
+    run([this]() {
+        const size_t picture = Glib::Base64::encode(noise_picture(0)).size();
+        add("d", "pictures");
+        show(node("pictures"));
+        const gint64 nodeId = node("pictures").get_node_id();
+        constexpr int NUM{12};
+        const std::string first = page();
+        std::vector<size_t> pages{std::hash<std::string>{}(first)};
+        pWin->get_timeline_panel()->clear();
+        const size_t before = used_memory();
+        for (int i = 0; i < NUM; ++i) {
+            bridge()->beginPaste(nodeId, true/*useSnapshotPath*/);
+            auto pImage = new CtImagePng{pWin, noise_picture(i), "", pWin->curr_buffer()->get_char_count(), ""};
+            pWin->curr_buffer()->place_cursor(pWin->curr_buffer()->end());
+            pImage->insertInTextBuffer(pWin->curr_buffer());
+            pWin->get_tree_store().addAnchoredWidgets(pWin->curr_tree_iter(), {pImage}, &pWin->get_text_view().mm());
+            bridge()->endPaste();
+            pages.push_back(std::hash<std::string>{}(page()));
+        }
+        measure("12 pictures", before);
+        EXPECT_EQ(isTimelineOn ? NUM : 0, static_cast<int>(entries.size()));
+        EXPECT_LT(timeline, NUM * picture * 3u / 2u + 1u);
+        expect_replay(first);
+        for (size_t i = pages.size() - 1u; i > 0u; --i) {
+            bridge()->undo();
+            EXPECT_EQ(pages[i - 1u], std::hash<std::string>{}(page())) << i;
+        }
+        for (size_t i = 1u; i < pages.size(); ++i) {
+            bridge()->redo();
+            EXPECT_EQ(pages[i], std::hash<std::string>{}(page())) << i;
+        }
+        // the data, the file in it, the pixels, and some room
+        if (memory > 0u) { EXPECT_LT(memory, NUM * picture * 6u); }
+    });
+}
+
+TEST_P(PicturesInStepsTest, WordsInACell)
+{
+    run([this]() {
+        const std::string encoded = Glib::Base64::encode(noise_picture(1));
+        add("d", "cell");
+        show(node("cell"));
+        const gint64 nodeId = node("cell").get_node_id();
+        CtCellContent cell;
+        cell.embeddedWidgets.emplace_back(CtAnchWidgType::ImagePng, std::map<std::string, std::string>{{"char_offset", "0"}, {"link", ""}, {"ts_creation", "5"}});
+        cell.embeddedWidgets.back().contentData = encoded;
+        CtWidgetDesc table{CtAnchWidgType::TableRich, {{"col_min", "60"}, {"col_max", "60"}, {"justification", "left"}, {"char_offset", "0"}}};
+        table.richTableData = {{cell, CtCellContent{}}};
+        CtNodeContent content;
+        content.insertWidget(0, table);
+        const auto model = bridge()->getDocumentModel();
+        bridge()->setPendingCursorPos(0);
+        bridge()->pushNodeCommand(std::make_unique<TextEditCommand>(model, nodeId, model->getNodeById(nodeId)->getContent(), content, 0, 0));
+        pump();
+        const auto f_table = [&]() { return dynamic_cast<CtTableRich*>(node("cell").get_anchored_widgets().front()); };
+        constexpr int NUM{20};
+        pWin->get_timeline_panel()->clear();
+        const std::string first = page();
+        const size_t before = used_memory();
+        for (int i = 0; i < NUM; ++i) {
+            f_table()->set_current_row_column(0, 0);
+            bridge()->beginWidgetEdit(nodeId, f_table(), 0, 0);
+            const auto pBuffer = f_table()->get_buffer(0, 0);
+            pBuffer->insert(pBuffer->end(), "word ");
+            bridge()->endWidgetEdit();
+        }
+        measure("20 words", before);
+        EXPECT_EQ(isTimelineOn, not entries.empty());
+        EXPECT_LT(timeline, encoded.size());
+        expect_replay(first);
+        const std::string last = page();
+        EXPECT_NE(std::string::npos, last.find("word word word "));
+        for (int i = 0; i < NUM; ++i) bridge()->undo();
+        EXPECT_EQ(std::string::npos, page().find("word "));
+        EXPECT_NE(std::string::npos, page().find(encoded));
+        for (int i = 0; i < NUM; ++i) bridge()->redo();
+        EXPECT_EQ(last, page());
+        if (memory > 0u) { EXPECT_LT(memory, encoded.size() * 6u); }
     });
 }

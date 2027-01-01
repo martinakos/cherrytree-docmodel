@@ -1613,7 +1613,6 @@ std::string xml_for_agent(const CtNodeContent& content)
         if (CtAnchWidgType::ImagePng == object.desc.type or CtAnchWidgType::ImageEmbFile == object.desc.type) {
             CtWidgetDesc desc = object.desc;
             desc.contentData.clear();
-            desc.properties.erase("_content");
             desc.setProperty("keep", std::to_string(index));
             copy.replaceWidget(object.offset, desc);
         }
@@ -2409,12 +2408,6 @@ void codebox_apply(CtAgentCtx& ctx, CtWidgetDesc& desc, const json& props)
     if (props.contains("highlight_brackets")) desc.setProperty("highlight_brackets", props.at("highlight_brackets").get<bool>() ? "1" : "0");
 }
 
-void set_content_data(CtWidgetDesc& desc, const std::string& data)
-{
-    desc.contentData = data;
-    desc.setProperty("_content", data);
-}
-
 std::string png_base64_from_file(const std::string& path)
 {
     Glib::RefPtr<Gdk::Pixbuf> pixbuf;
@@ -2435,7 +2428,7 @@ std::string png_base64_from_file(const std::string& path)
 void image_apply(CtAgentCtx& ctx, CtWidgetDesc& desc, const json& props)
 {
     if (props.contains("path")) {
-        set_content_data(desc, png_base64_from_file(checked_input_path(ctx, props.at("path").get<std::string>())));
+        desc.contentData = png_base64_from_file(checked_input_path(ctx, props.at("path").get<std::string>()));
         desc.properties.erase("display_width");
         desc.properties.erase("display_height");
     }
@@ -2508,7 +2501,7 @@ CtWidgetDesc new_object_desc(CtAgentCtx& ctx, const std::string& kind, const jso
         desc.setProperty("show_line_numbers", pConfig->codeboxLineNum ? "1" : "0");
         desc.setProperty("auto_resize_h", "1");
         codebox_apply(ctx, desc, props);
-        set_content_data(desc, content.is_string() ? content.get<std::string>() : "");
+        desc.contentData = content.is_string() ? content.get<std::string>() : "";
     }
     else if ("table" == kind or "rich_table" == kind) {
         const std::vector<std::vector<Glib::ustring>> rows = rows_from_json(arg_req<json>(props, "rows"));
@@ -2541,7 +2534,7 @@ CtWidgetDesc new_object_desc(CtAgentCtx& ctx, const std::string& kind, const jso
         desc.type = CtAnchWidgType::ImageLatex;
         desc.setProperty("filename", CtImageLatex::LatexSpecialFilename);
         if (not content.is_string() or content.get<std::string>().empty()) throw CtAgentError{"A latex object needs its source as content"};
-        set_content_data(desc, content.get<std::string>());
+        desc.contentData = content.get<std::string>();
     }
     else if ("anchor" == kind) {
         desc.type = CtAnchWidgType::ImageAnchor;
@@ -2554,7 +2547,7 @@ CtWidgetDesc new_object_desc(CtAgentCtx& ctx, const std::string& kind, const jso
         const std::string path = checked_input_path(ctx, arg_req<std::string>(props, "path"));
         desc.setProperty("filename", Glib::path_get_basename(path));
         desc.setProperty("time", std::to_string(fs::getmtime(path)));
-        set_content_data(desc, Glib::Base64::encode(Glib::file_get_contents(path)));
+        desc.contentData = Glib::Base64::encode(Glib::file_get_contents(path));
     }
     else {
         throw CtAgentError{"kind must be one of codebox, table, rich_table, image, latex, anchor, file"};
@@ -2609,13 +2602,13 @@ json tool_update_object(CtAgentCtx& ctx, const json& args)
     switch (desc.type) {
         case CtAnchWidgType::CodeBox:
             codebox_apply(ctx, desc, props);
-            if (args.contains("content")) set_content_data(desc, arg_req<std::string>(args, "content"));
+            if (args.contains("content")) desc.contentData = arg_req<std::string>(args, "content");
             break;
         case CtAnchWidgType::ImagePng:
             image_apply(ctx, desc, props);
             break;
         case CtAnchWidgType::ImageLatex:
-            if (args.contains("content")) set_content_data(desc, arg_req<std::string>(args, "content"));
+            if (args.contains("content")) desc.contentData = arg_req<std::string>(args, "content");
             break;
         case CtAnchWidgType::ImageAnchor:
             if (props.contains("name")) desc.setProperty("anchor", props.at("name").get<std::string>());
@@ -3393,7 +3386,7 @@ CtNodeContent content_from_agent_xml(CtAgentCtx& ctx, const std::string& xml, co
         }
         CtWidgetDesc desc = object.desc;
         desc.properties.erase("keep");
-        set_content_data(desc, oldObjects[index].desc.getContent());
+        desc.contentData = oldObjects[index].desc.getContent();
         newContent.replaceWidget(object.offset, desc);
     }
     return newContent;

@@ -154,6 +154,9 @@ cherrytree-docmodel (1.7.4+docmodel24-1) plucky; urgency=low
     - an import is one step that can be undone
     - undo of the alignment of lines with images, tables and other objects
     - the tick of a to-do item can be undone
+    - the steps and the timeline had two copies of every image of the page for
+      each paste, each change in a table cell and some other changes. They
+      share one copy now, and need much less memory and disk space
   * Protected areas:
     - undo and redo of moved and deleted nodes after a lock lost nodes, or
       put one area in another

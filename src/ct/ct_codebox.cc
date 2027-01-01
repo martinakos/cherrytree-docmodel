@@ -590,7 +590,6 @@ CtWidgetDesc CtCodebox::to_widget_desc(int charOffset)
     if (_autoResizeW.has_value()) desc.setProperty("auto_resize_w", auto_resize_to_str(_autoResizeW));
     const Glib::ustring textContent = get_text_content();
     desc.contentData = textContent.raw();
-    desc.setProperty("_content", desc.contentData);
     return desc;
 }
 

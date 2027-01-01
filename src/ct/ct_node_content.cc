@@ -21,6 +21,8 @@
 
 #include "ct_node_content.h"
 #include "ct_const.h"
+#include <mutex>
+#include <unordered_map>
 #include <algorithm>
 #include <stdexcept>
 #include <gtkmm.h>
@@ -130,7 +132,6 @@ CtWidgetDesc object_from_element(const xmlpp::Element* pElement)
     const xmlpp::TextNode* pText = pElement->get_child_text();
     if (pText and not pText->get_content().empty()) {
         object.contentData = CT_XML_STRING(pText->get_content());
-        object.setProperty("_content", object.contentData);
     }
     return object;
 }
@@ -1197,8 +1198,6 @@ CtNodeContent CtNodeContent::fromXml(const Glib::ustring& xml, CtMainWin* /*pCtM
                         Glib::ustring textContent = textNode->get_content();
                         if (!textContent.empty()) {
                             widget.contentData = textContent.raw();
-                            // Keep in properties for backward compatibility during transition
-                            widget.setProperty("_content", textContent.raw());
                         }
                     }
                 }
@@ -1265,6 +1264,61 @@ CtCellContent CtCellContent::fromXml(const Glib::ustring& xml)
     return cell;
 }
 
+namespace {
+
+// The data of the objects that are in use. Only large ones: for the others the search costs more than a copy
+struct ContentDataPool {
+    std::mutex mutex;
+    std::unordered_multimap<size_t, std::weak_ptr<const std::string>> byHash;
+};
+constexpr size_t MIN_SHARED_SIZE{1024};
+
+ContentDataPool& content_data_pool()
+{
+    static ContentDataPool* const pPool = new ContentDataPool{}; // used until the last object is gone, also at the end of the program
+    return *pPool;
+}
+
+} // namespace
+
+CtContentData::CtContentData(std::string data)
+{
+    if (data.empty()) return;
+    if (data.size() < MIN_SHARED_SIZE) {
+        _pData = std::make_shared<const std::string>(std::move(data));
+        return;
+    }
+    ContentDataPool& pool = content_data_pool();
+    const size_t hash = std::hash<std::string>{}(data);
+    std::vector<std::shared_ptr<const std::string>> found; // outside of the lock: the last copy takes it to leave the pool
+    {
+        const std::lock_guard<std::mutex> lock{pool.mutex};
+        const auto range = pool.byHash.equal_range(hash);
+        for (auto it = range.first; it != range.second; ++it) found.push_back(it->second.lock());
+    }
+    for (const auto& pFound : found) {
+        if (pFound and *pFound == data) {
+            _pData = pFound;
+            return;
+        }
+    }
+    _pData = std::shared_ptr<const std::string>(new std::string{std::move(data)}, [hash](const std::string* pData) {
+        delete pData;
+        ContentDataPool& poolThen = content_data_pool();
+        const std::lock_guard<std::mutex> lock{poolThen.mutex};
+        const auto range = poolThen.byHash.equal_range(hash);
+        for (auto it = range.first; it != range.second;) it = it->second.expired() ? poolThen.byHash.erase(it) : std::next(it);
+    });
+    const std::lock_guard<std::mutex> lock{pool.mutex};
+    pool.byHash.emplace(hash, _pData);
+}
+
+const std::string& CtContentData::str() const
+{
+    static const std::string nothing;
+    return _pData ? *_pData : nothing;
+}
+
 int CtWidgetDesc::_intProperty(const char* key, int defaultValue) const
 {
     return CtStrUtil::stoi_or_default(getProperty(key), defaultValue);
@@ -1295,7 +1349,7 @@ Glib::ustring CtWidgetDesc::toXml(int charOffset) const
         type == CtAnchWidgType::HorizLine) {
         xml += "<encoded_png";
         for (const auto& prop : properties) {
-            if (prop.first != "_content") emitProp(prop);
+            emitProp(prop);
         }
         const std::string content = getContent();
         if (!content.empty()) {
@@ -1309,7 +1363,7 @@ Glib::ustring CtWidgetDesc::toXml(int charOffset) const
     else if (type == CtAnchWidgType::CodeBox) {
         xml += "<codebox";
         for (const auto& prop : properties) {
-            if (prop.first != "_content") emitProp(prop);
+            emitProp(prop);
         }
         const std::string content = getContent();
         if (!content.empty()) {
@@ -1325,7 +1379,7 @@ Glib::ustring CtWidgetDesc::toXml(int charOffset) const
              type == CtAnchWidgType::TableRich) {
         xml += "<table";
         for (const auto& prop : properties) {
-            if (prop.first != "_content" && prop.first != "is_rich") emitProp(prop);
+            if (prop.first != "is_rich") emitProp(prop);
         }
 
         if (type == CtAnchWidgType::TableRich && hasRichTableData()) {

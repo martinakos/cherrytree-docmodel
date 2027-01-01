@@ -47,7 +47,7 @@ These update `CtNodeContent` directly, achieving ~40x memory reduction compared 
 
 ### Fallback
 
-- **TextEditCommand** — structured `CtNodeContent` before/after snapshot, used for paste and edge cases where delta capture isn't practical
+- **TextEditCommand** — structured `CtNodeContent` before/after snapshot, used for paste and edge cases where delta capture isn't practical. The data of pictures, files and formulas is a `CtContentData`: all copies of an object share it, so a snapshot does not copy them. In the timeline, data that is there before and after a change is written as its hash, and the replay takes it from the page
 
 ### Widget Commands
 

@@ -26,6 +26,8 @@
 #include "ct_node_content.h"
 #include "ct_text_commands.h"
 #include "ct_widget_commands.h"
+#include <random>
+#include <thread>
 #include <gtest/gtest.h>
 #include <glibmm.h>
 
@@ -813,4 +815,177 @@ TEST(DeltaEngineUndo, UndoneDrawingDelta)
 TEST(DeltaEngineUndo, EmptyDeltaStaysEmpty)
 {
     EXPECT_EQ(CtDeltaEngine::markUndone(""), "");
+}
+
+// ─── Changes around pictures: the entry has no copy of a picture that is there before and after ───
+
+namespace {
+
+const std::string PICTURE_A(3000, 'A'), PICTURE_B(3000, 'B');
+
+CtWidgetDesc picture_of(const std::string& data)
+{
+    CtWidgetDesc desc{CtAnchWidgType::ImagePng, {{"char_offset", "0"}, {"justification", "left"}, {"link", ""}}};
+    desc.contentData = data;
+    return desc;
+}
+
+CtWidgetDesc rich_table_of(const std::vector<std::vector<CtCellContent>>& cells)
+{
+    CtWidgetDesc desc{CtAnchWidgType::TableRich, {{"char_offset", "0"}, {"justification", "left"}, {"col_max", "60"}}};
+    desc.richTableData = cells;
+    return desc;
+}
+
+// Pages and cells with everything that they can have
+class RandomContent
+{
+public:
+    explicit RandomContent(const unsigned seed) : _engine{seed} {}
+    int below(const int end) { return std::uniform_int_distribution<int>{0, end - 1}(_engine); }
+    std::vector<CtContentElement> elements() {
+        std::vector<CtContentElement> ret{CtContentElement{picture_of(PICTURE_A)}}; // always there
+        for (int i = below(7); i > 0; --i) ret.push_back(element());
+        return ret;
+    }
+    // Some of its parts are others, or in another place
+    std::vector<CtContentElement> changed(const std::vector<CtContentElement>& elements) {
+        std::vector<CtContentElement> ret{elements.front()};
+        if (0 == below(4)) ret.insert(ret.begin(), element());
+        for (size_t i = 1; i < elements.size(); ++i) {
+            const int what = below(8);
+            if (0 == what) continue;
+            if (1 == what) ret.push_back(element());
+            ret.push_back(2 == what ? element() : elements[i]);
+            if (3 == what and ret.back().isTextSpan()) ret.back().textSpan.text += "a";
+        }
+        if (0 == below(4)) ret.push_back(element());
+        return ret;
+    }
+    CtCellContent cell(const std::vector<CtContentElement>& elements) {
+        CtCellContent ret;
+        int position{0};
+        for (const CtContentElement& element : elements) {
+            if (element.isWidget()) {
+                if (CtAnchWidgType::TableRich == element.widget.type) continue; // not in a cell
+                ret.embeddedWidgets.push_back(element.widget);
+                ret.embeddedWidgets.back().setProperty("char_offset", std::to_string(position++));
+                continue;
+            }
+            position += static_cast<int>(element.textSpan.length());
+            if (not ret.textSpans.empty() and ret.textSpans.back().attributes == element.textSpan.attributes) ret.textSpans.back().text += element.textSpan.text;
+            else ret.textSpans.push_back(element.textSpan);
+        }
+        return ret;
+    }
+
+private:
+    CtContentElement element() {
+        static const char* const words[]{"a", "aa", "\n", "b a", "\xF0\x9F\x98\x80", "é|:;=", "<&>\"", "\t", "日本"};
+        switch (below(5)) {
+            case 0: return CtContentElement{picture_of(PICTURE_A)};
+            case 1: return CtContentElement{picture_of(PICTURE_B)};
+            case 2: if (0 == below(2)) return CtContentElement{rich_table_of({{cell(elements()), CtCellContent{}}})}; [[fallthrough]];
+            default: break;
+        }
+        Glib::ustring text;
+        for (int i = 1 + below(4); i > 0; --i) text += words[below(9)];
+        if (0 == below(3)) return CtContentElement{CtTextSpan{text, {{"link", "webs https://example.org/?a=1;b=2|c:d"}, {"weight", "heavy"}}}};
+        return CtContentElement{CtTextSpan{text}};
+    }
+    std::mt19937 _engine;
+};
+
+CtNodeContent page_of(const std::vector<CtContentElement>& elements)
+{
+    CtDeletedContent added{0};
+    added.elements = elements;
+    CtNodeContent ret;
+    ret.reinsertContent(added);
+    return ret;
+}
+
+// A cell without text has an empty one once it was in a file
+std::string xml_of(const CtNodeContent& content)
+{
+    std::string xml = content.toXml().raw();
+    const std::string empty{"<rich_text></rich_text>"};
+    for (size_t at = xml.find(empty); std::string::npos != at; at = xml.find(empty, at)) xml.erase(at, empty.size());
+    return xml;
+}
+
+} // namespace
+
+TEST(DeltaAroundPictures, RandomPagesAndCells)
+{
+    for (unsigned seed = 0; seed < 2000u; ++seed) {
+        SCOPED_TRACE(seed);
+        RandomContent random{seed};
+        const std::vector<CtContentElement> elementsBefore = random.elements(), elementsAfter = random.changed(elementsBefore);
+        const CtNodeContent before = page_of(elementsBefore), after = page_of(elementsAfter);
+        const std::string step = CtDeltaEngine::pageChangeAroundData(before, after);
+        ASSERT_EQ(0u, step.find("RPL|"));
+        EXPECT_EQ(std::string::npos, step.find('\n'));
+        ASSERT_TRUE(CtDeltaEngine::isReplayable(step));
+        CtNodeContent page = after;
+        ASSERT_TRUE(CtDeltaEngine::applyReverse(page, step));
+        EXPECT_EQ(xml_of(before), xml_of(page));
+        ASSERT_TRUE(CtDeltaEngine::applyForward(page, step));
+        EXPECT_EQ(xml_of(after), xml_of(page));
+        // the same in a cell
+        const CtCellContent cellBefore = random.cell(elementsBefore), cellAfter = random.cell(elementsAfter);
+        const auto f_table = [](const CtCellContent& cell) { return page_of({CtContentElement{CtTextSpan{"ab\xF0\x9F\x98\x80"}}, CtContentElement{rich_table_of({{CtCellContent{}, cell}})}}); };
+        const std::string inCell = CtDeltaEngine::cellChangeAroundData(3, 0, 1, cellBefore, cellAfter);
+        ASSERT_EQ(0u, inCell.find("CRpl|"));
+        CtNodeContent table = f_table(cellAfter);
+        ASSERT_TRUE(CtDeltaEngine::applyReverse(table, inCell));
+        EXPECT_EQ(xml_of(f_table(cellBefore)), xml_of(table));
+        ASSERT_TRUE(CtDeltaEngine::applyForward(table, inCell));
+        EXPECT_EQ(xml_of(f_table(cellAfter)), xml_of(table));
+        if (HasFailure()) return;
+    }
+}
+
+TEST(DeltaAroundPictures, SizesAndWrongSteps)
+{
+    CtCellContent cell;
+    cell.embeddedWidgets = {picture_of(PICTURE_B)};
+    const CtNodeContent before = page_of({CtContentElement{CtTextSpan{"one "}}, CtContentElement{picture_of(PICTURE_A)}, CtContentElement{rich_table_of({{cell}})}, CtContentElement{CtTextSpan{"two"}}});
+    const CtNodeContent after = page_of({CtContentElement{CtTextSpan{"other "}}, CtContentElement{picture_of(PICTURE_A)}, CtContentElement{rich_table_of({{cell}, {CtCellContent{}}})}, CtContentElement{CtTextSpan{"three"}}});
+    const std::string step = CtDeltaEngine::pageChangeAroundData(before, after);
+    EXPECT_LT(step.size(), 2500u);
+    // without a picture on both sides nothing is different from before
+    EXPECT_EQ("", CtDeltaEngine::pageChangeAroundData(before, page_of({CtContentElement{CtTextSpan{"one"}}})));
+    EXPECT_EQ("", CtDeltaEngine::pageChangeAroundData(page_of({CtContentElement{CtTextSpan{"one"}}}), page_of({CtContentElement{CtTextSpan{"two"}}})));
+    // a step that does not fit changes nothing
+    for (CtNodeContent other : {before, page_of({CtContentElement{CtTextSpan{"x"}}}), CtNodeContent{}}) {
+        const Glib::ustring xml = other.toXml();
+        EXPECT_FALSE(CtDeltaEngine::applyReverse(other, step));
+        EXPECT_EQ(xml, other.toXml());
+    }
+    for (const char* wrong : {"RPL", "RPL|", "RPL|x|0", "RPL|0|1", "RPL|0|1|", "RPL|0|0|X", "RPL|0|0|W", "RPL|0|0|WYWJj", "RPL|-3|0|TYQ==", "CRpl|0|0|0|0", "CRpl|0|0|0|0|0", "CRpl|3|9|9|0|0|TYQ=="}) {
+        CtNodeContent page = after;
+        EXPECT_FALSE(CtDeltaEngine::applyForward(page, wrong)) << wrong;
+        EXPECT_EQ(after.toXml(), page.toXml()) << wrong;
+    }
+}
+
+TEST(DeltaAroundPictures, CopiesHaveTheSameData)
+{
+    const CtWidgetDesc original = picture_of(PICTURE_A);
+    EXPECT_TRUE(picture_of(PICTURE_A).contentData.isSameCopy(original.contentData)); // also when it is made again
+    CtWidgetDesc other = original;
+    other.contentData = PICTURE_B;
+    EXPECT_EQ(PICTURE_A, original.getContent());
+    EXPECT_FALSE(other.contentData == original.contentData);
+    EXPECT_TRUE(CtContentData{""} == CtContentData{});
+    // from several threads at the same time
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) threads.emplace_back([]() {
+        for (int k = 0; k < 2000; ++k) {
+            const CtContentData data{std::string(2000u + static_cast<size_t>(k % 7), 'x')};
+            EXPECT_EQ(2000u + static_cast<size_t>(k % 7), data.size());
+        }
+    });
+    for (std::thread& thread : threads) thread.join();
 }

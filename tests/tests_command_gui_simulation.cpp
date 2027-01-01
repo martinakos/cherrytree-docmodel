@@ -12004,7 +12004,7 @@ static std::string pageWithObjects(CtMainWin* pWin, const gint64 nodeId)
                 result += " [" + (desc.tableData.empty() ? std::string{"?"} : desc.tableData.at(0).at(0).raw()) + "]";
             }
             else if (desc.type == CtAnchWidgType::CodeBox) {
-                result += " {" + desc.contentData + "}";
+                result += " {" + desc.contentData.str() + "}";
             }
         }
         return result;
