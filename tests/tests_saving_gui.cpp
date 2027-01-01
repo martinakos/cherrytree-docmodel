@@ -153,6 +153,11 @@ class FileSizeLimit
 public:
     explicit FileSizeLimit(const rlim_t size)
     {
+        // GTK ends the program when it cannot load an icon, and the loader can be a program that needs larger files
+        for (int i = 0; i < 30; ++i) {
+            while (gtk_events_pending()) gtk_main_iteration_do(false);
+            g_usleep(5000);
+        }
         // the log may be in a file that is larger
         std::cout << std::flush;
         fflush(stdout);
@@ -1969,12 +1974,13 @@ protected:
     // 0 where it is not known
     static size_t used_memory()
     {
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#ifdef __GLIBC__
+#if __GLIBC_PREREQ(2, 33)
         const struct mallinfo2 info = mallinfo2();
         return info.uordblks + info.hblkhd;
-#else
-        return 0u;
 #endif
+#endif
+        return 0u;
     }
     void measure(const char* what, const size_t before)
     {
